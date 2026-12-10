@@ -17,6 +17,7 @@ import argparse
 import io
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -348,10 +349,16 @@ def eb_bundle() -> str:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for rel in ("Procfile", "requirements.txt", "init_db.py", "deploy/eb/initdb.sh"):
             z.write(ROOT / rel, rel)
-        for d in ("app", ".ebextensions", ".platform", "frontend"):
+        for d in ("app", ".platform", "frontend"):
             for p in (ROOT / d).rglob("*"):
                 if p.is_file() and "__pycache__" not in p.parts:
                     z.write(p, p.relative_to(ROOT))
+        # 단일 인스턴스용 .ebextensions: 헬스 기반 롤링 업데이트(로드밸런서 전용) 블록 제거, 배포는 한 번에
+        for p in (ROOT / ".ebextensions").glob("*.config"):
+            text = re.sub(r"  aws:(autoscaling:updatepolicy:rollingupdate|elasticbeanstalk:environment:process:default"
+                          r"|autoscaling:trigger):\n(    .*\n)+", "", p.read_text())
+            text = text.replace("DeploymentPolicy: Rolling", "DeploymentPolicy: AllAtOnce")
+            z.writestr(str(p.relative_to(ROOT)), text)
     s3.put_object(Bucket=S["deploy_bucket"], Key=f"eb/{version}.zip", Body=buf.getvalue())
     try:
         eb.create_application(ApplicationName="golf-booking", Description="Yeonam CC golf operations")
