@@ -87,3 +87,16 @@ python3 deploy/aws/preflight.py
 - 고객 API가 바뀌어(휴대폰 번호만으로 조회·취소 불가) 슬라이드 LIVE 버튼도 새 코드가 필요. `/present/`는 위 명령으로 같이 올라감.
 - 시연 고객: `010-1234-5678` / 예약 비밀번호 `1234` (배포 때 자동 생성).
 - 검증(모의 AWS): 스모크 66/66, `aws_local_e2e.py` 성공, 서버 2대 13/13, 동시 예약 1/10.
+
+## 8. 12-10 23:00~24:00 KST: 재배포, 전체 구성 녹화, 다시 최소 구성
+
+- **서버가 응답하지 않던 원인**: Lab이 꺼지는 순간 EB가 서버를 교체했고, 새 서버의 설치(eb-engine)가 끝나기 전에 Lab이 멈췄습니다. EB는 Green인데 80 포트가 `Connection refused`였습니다. 해결: EB 서버를 terminate → Auto Scaling이 새 서버를 띄움(5~8분, 주소 유지).
+- **Lab을 다시 켤 때마다** `python3 deploy/aws/preflight.py`부터 실행합니다. `SQS → booking_worker 트리거 Disabled`가 나오면 아래 명령으로 다시 켭니다.
+  ```bash
+  for u in $(aws lambda list-event-source-mappings --function-name golf-booking-worker --query 'EventSourceMappings[].UUID' --output text); do aws lambda update-event-source-mapping --uuid $u --enabled; done
+  ```
+- **CloudShell에 코드 받기**(zip 업로드 대신): `curl -sL -o ~/gb.zip https://codeload.github.com/Lamagom/golf_booking_system/zip/main` → 풀어서 `~/new/golf-booking`.
+- **전체 구성(ALB + 서버 2대, 2AZ)**: `python3 deploy/aws/full_up.py`. 단일 인스턴스 환경은 ALB로 바꿀 수 없어서 `golf-api-full`(ALB) 환경을 새로 만들고 주소(CNAME)를 맞바꿉니다(약 10분). 되돌리기: `python3 deploy/aws/full_up.py --down`. 비용은 켜 둔 동안 약 $0.12/h(최소 구성 $0.05/h).
+- **CloudFront는 Learner Lab 권한이 없어 만들 수 없습니다**(`cloudfront:CreateDistribution` AccessDenied). 발표는 http 주소를 그대로 씁니다.
+- **시연 영상**: `deploy/aws/record_demo.py`로 CloudShell 안의 화면 없는 브라우저가 LIVE ①~⑤ → 서버 1대 강제 종료 → DLQ 경보를 자막과 함께 녹화했습니다(6분 9초). 결과: 동시 예약 성공 1·거절 9(서버 2대가 나눠 받음), 서버 종료 직후 몇 초 연결 실패 → 남은 1대가 처리 → Auto Scaling이 us-east-1b에 새 서버를 띄워 다시 2대로 분산, DLQ → CloudWatch 경보 ALARM → SNS → λ notify_worker 기록.
+- 녹화 후 `--down`으로 최소 구성으로 되돌렸습니다. 점검 결과 "발표 준비 완료"(경고: DLQ 1건, 시연용으로 넣은 실패 메시지).

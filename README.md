@@ -81,7 +81,7 @@ golf-booking/
 │   ├── scripts/ (deploy_backend.sh, deploy_frontend.sh, build_lambda.sh)
 │   └── aws/ (phase3_resources.sh, sns_to_lambda.sh, nat_instance_setup.sh, demo_up.sh, demo_down.sh, demo_common.sh, demo.env.example,
 │             cloudwatch_setup.sh, lambda-env.example.json, s3-*.json, rds-secret-example.json,
-│             mini_deploy.py · mini_teardown.py (Learner Lab 최소 구성), preflight.py (발표 전 점검, 읽기 전용))
+│             mini_deploy.py · mini_teardown.py (Learner Lab 최소 구성), preflight.py (발표 전 점검, 읽기 전용), full_up.py (ALB 2대 전체 구성 ↔ 최소 구성), record_demo.py (시연 영상 자동 녹화))
 └── docs/
     ├── RUN_GUIDE.md                  # 내 PC에서 실행하는 방법 (설치, 실행, 화면 사용법, 문제 해결)
     ├── AWS_SETUP_STEP_BY_STEP.md     # AWS 연동 전체를 한 가지 순서로 (처음 배포는 이것만)
