@@ -1,0 +1,17 @@
+[Unit]
+Description=Golf Booking FastAPI (uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=golf
+Group=golf
+WorkingDirectory=/opt/golf-booking
+EnvironmentFile=/etc/golf-api.env
+# 워커 1개: Phase 2까지 잠금·큐가 프로세스 메모리 기반이므로 (Phase 3에서 Redis/DynamoDB·SQS로 교체 후 확장)
+ExecStart=/opt/golf-booking/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=*
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

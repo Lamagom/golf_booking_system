@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>연암 CC 골프장 운영시스템 · AWS 연계 발표</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="assets/deck.css">
+</head>
+<body>
+<div id="viewport">
+<div id="deck">
+
+<!-- 1 표지 -->
+<section class="slide cover" data-title="표지">
+  <div class="cover-band"></div>
+  <div class="cover-body">
+    <p class="kicker">클라우드 컴퓨팅 · 기말 개인 프로젝트</p>
+    <h1>연암 CC 골프장 운영시스템</h1>
+    <p class="sub">직원 운영 화면 + 고객 예약 웹을 <b>AWS 18개 서비스</b>로 연결했습니다</p>
+    <p class="motto">조회는 캐시로 빠르게 · 예약은 잠금과 큐로 정확하게<br>부가 작업은 이벤트로 느슨하게 · 서버는 AZ 2개로 끊기지 않게</p>
+    <p class="who">이름 · 학번 &nbsp;|&nbsp; 2026. 12. 18</p>
+  </div>
+  <aside class="notes">한 줄 소개: 직원이 실제로 쓰는 골프장 운영시스템과 고객 예약 웹을 AWS 18개 서비스로 빠르고 정확하고 끊기지 않게 만들었습니다. (15초)</aside>
+</section>
+
+<!-- 2 문제와 목표 -->
+<section class="slide" data-title="문제와 목표">
+  <h2>골프장 운영의 어려움 3가지</h2>
+  <div class="cols c-2-3">
+    <div>
+      <ol class="pain">
+        <li><b>티 오픈 순간 몰림</b><span>인기 시간대가 열리면 수십 명이 같은 티를 누름 → 중복 예약 위험</span></li>
+        <li><b>팀 단위 복잡한 정산</b><span>4인 1팀, 회원 구분별 그린피, 카트비 1/N, 그늘집 주문, 대표·분할 결제</span></li>
+        <li><b>직원 업무 흐름</b><span>예약 → 도착·락커 → 캐디·카트 → 주문 → 퇴장 정산 → 일 마감을 한 화면에서</span></li>
+      </ol>
+      <div class="goal">목표: 동시 예약에도 <b>중복 0건</b>, 서버 1대가 죽어도 <b>업무 계속</b></div>
+    </div>
+    <div class="shots">
+      <figure><img src="assets/img/02-tee-sheet.png" alt="예약현황판"><figcaption>예약현황판: 4개 코스 동시 출발, 7분 간격</figcaption></figure>
+      <figure><img src="assets/img/03-team-detail.png" alt="팀 정산"><figcaption>팀 상세: 락커·캐디·카트 배정, 개인별 정산</figcaption></figure>
+    </div>
+  </div>
+  <aside class="notes">티 오픈 순간 몰림, 팀 단위 정산, 직원 업무 화면. 직원용 운영시스템이 메인이고 고객 예약 웹은 보조입니다. (30초)</aside>
+</section>
+
+<!-- 3 아키텍처 -->
+<section class="slide" data-title="아키텍처">
+  <h2>아키텍처 한눈에</h2>
+  <div class="arch"><img src="assets/img/arch-simple.png" alt="AWS 아키텍처 (간략)"></div>
+  <p class="caption">사용자 → CloudFront → ALB → EC2 2대(AZ 2개) → RDS · Redis · DynamoDB, 오른쪽 서버리스(SQS · Lambda · SNS · S3 · Rekognition · EventBridge)</p>
+  <aside class="notes">왼쪽에서 오른쪽으로 한 번 훑기. "지금부터 요청 하나가 이 그림을 어떻게 지나가는지 실제로 보여 드리겠습니다." (45초)</aside>
+</section>
+
+<!-- 4 4대 파이프라인 -->
+<section class="slide" data-title="4대 파이프라인">
+  <h2>요청이 지나가는 4개의 길</h2>
+  <div class="pipes">
+    <div class="pipe p1"><div class="ph"><i>①</i>조회 캐시</div><div class="flow"><span>EC2</span><span>Redis</span><span class="dim">MISS면 RDS</span></div><p>조회가 예약보다 훨씬 많음 → 캐시 HIT로 DB를 안 읽음</p></div>
+    <div class="pipe p2"><div class="ph"><i>②</i>예약 정확성 + 비동기 확정</div><div class="flow"><span>DynamoDB</span><span>RDS</span><span>SQS</span><span>λ 확정</span><span>SNS</span><span>λ 알림</span></div><p>조건부 쓰기로 1명만 선점, 큐로 몰림 흡수, 3번 실패 시 DLQ 격리</p></div>
+    <div class="pipe p3"><div class="ph"><i>③</i>스코어카드 OCR</div><div class="flow"><span>S3 직접 업로드</span><span>λ OCR</span><span>Rekognition</span><span>RDS</span></div><p>파일은 서버를 거치지 않음, 사진 한 장으로 18홀 점수 기록</p></div>
+    <div class="pipe p4"><div class="ph"><i>④</i>배치 · 관제</div><div class="flow"><span>EventBridge</span><span>λ 배치</span><span class="sep">/</span><span>CloudWatch 경보</span><span>SNS</span></div><p>티 오픈·리마인드·노쇼 자동화, DLQ·5xx·지연 감지</p></div>
+  </div>
+  <p class="caption">바탕: Elastic Beanstalk = ALB + Auto Scaling 2~4대(AZ 2개) + 롤링 배포. 서버는 상태를 갖지 않음</p>
+  <aside class="notes">시연에서 볼 네 줄입니다. 클라우드 흐름 창도 이 네 줄로 나뉘어 있습니다. (짧게 20초, 시간 부족하면 건너뛰기)</aside>
+</section>
+
+<!-- 5 시연 영상 -->
+<section class="slide" data-title="시연 영상">
+  <h2>시연: 앱이 움직일 때 클라우드에서 일어나는 일</h2>
+  <div class="cols c-3-1">
+    <div class="video-wrap">
+      <video src="assets/video/demo.mp4" poster="assets/video/poster.png" controls preload="metadata" playsinline></video>
+      <div class="ph-box hidden" data-for="video">시연 영상 자리 (약 1분)<small>assets/video/demo.mp4 로 넣으면 자동 표시</small></div>
+    </div>
+    <ul class="scenes">
+      <li><b>①</b> 조회 두 번: Redis MISS → HIT</li>
+      <li><b>②</b> 10명 동시 예약: 1건 성공 · 9건 거절</li>
+      <li><b>③</b> 스코어카드 → S3 → Rekognition 81타</li>
+      <li><b>④</b> 일부러 실패 → 3회 재시도 → DLQ</li>
+      <li><b>⑤</b> EventBridge 배치</li>
+      <li><b>⑥</b> EC2 1대 종료 → 업무 계속</li>
+      <li><b>⑦</b> CloudWatch 경보 → SNS</li>
+      <li class="live">이어서 라이브: <code>python load_test.py</code></li>
+    </ul>
+  </div>
+  <aside class="notes">영상 재생 후 바로 터미널로 전환해 load_test.py 라이브 실행. 왼쪽 앱/터미널, 오른쪽 클라우드 흐름 창. "10건이 두 서버로 들어왔지만 DynamoDB가 1건만 통과시켰습니다."</aside>
+</section>
+
+<!-- 6 실시간 처리 증거 -->
+<section class="slide" data-title="동시 예약 10건">
+  <h2>동시 예약 10건 → 1건만 성공, 1초 안에 확정</h2>
+  <div class="cols c-1-1">
+    <figure class="tall"><img src="assets/img/09-cloud-flow-booking.png" alt="클라우드 흐름 창"><figcaption>클라우드 흐름 창: DynamoDB 1 성공 · 9 거절 → SQS → λ booking_worker → SNS → λ notify_worker</figcaption></figure>
+    <div class="stack">
+      <figure class="aws"><img src="assets/aws/live-tail.png" alt="CloudWatch Live Tail" data-ph="실제 AWS 캡처: CloudWatch Live Tail (outcome: ok)"><figcaption>증거 ① Lambda 실제 로그</figcaption></figure>
+      <figure class="aws"><img src="assets/aws/eb-health.png" alt="Elastic Beanstalk 상태" data-ph="실제 AWS 캡처: Elastic Beanstalk 인스턴스 2대"><figcaption>증거 ② 두 AZ의 서버가 나눠 받음</figcaption></figure>
+    </div>
+  </div>
+  <aside class="notes">API는 큐에 넣고 202로 바로 응답, 그다음은 Lambda가 처리. 오른쪽이 실제 AWS 콘솔 화면입니다.</aside>
+</section>
+
+<!-- 7 실패 격리 · 이벤트 -->
+<section class="slide" data-title="실패 격리와 이벤트">
+  <h2>실패는 격리하고, 파일과 일정은 이벤트로</h2>
+  <div class="cols c-1-1">
+    <figure class="tall"><img src="assets/img/10-cloud-flow-dlq-batch.png" alt="DLQ와 배치"><figcaption>3번 실패 → DLQ로 격리(빨강), EventBridge → λ batch_worker</figcaption></figure>
+    <div class="stack">
+      <figure class="aws"><img src="assets/aws/s3-object.png" alt="S3 객체" data-ph="실제 AWS 캡처: S3 scorecards/ 새 객체"><figcaption>스코어카드가 S3에 직접 올라감</figcaption></figure>
+      <figure class="aws"><img src="assets/aws/asg-activity.png" alt="Auto Scaling 활동" data-ph="실제 AWS 캡처: Auto Scaling 활동 (새 인스턴스 시작)"><figcaption>EC2 1대 종료 → 자동 교체</figcaption></figure>
+    </div>
+  </div>
+  <aside class="notes">Lambda가 실패해도 메시지는 유실되지 않음. 티는 5분 뒤 배치가 반환. 서버 1대를 꺼도 ALB가 빼고 Auto Scaling이 새로 띄움.</aside>
+</section>
+
+<!-- 8 서비스 18종 -->
+<section class="slide" data-title="서비스 18종">
+  <h2>AWS 서비스 18종, 각자 맡은 이유</h2>
+  <div class="svc">
+    <div class="g"><h3>화면 · API</h3>
+      <p><b>S3</b>화면 파일·스코어카드, 전부 비공개</p>
+      <p><b>CloudFront</b>HTTPS 단일 주소, /api/*는 ALB로</p>
+      <p><b>Elastic Beanstalk</b>ALB·ASG·롤링 배포 한 번에</p>
+      <p><b>EC2</b>상시 요청·DB 커넥션 풀</p>
+      <p><b>ALB</b>헬스 체크로 죽은 서버 제외</p>
+      <p><b>Auto Scaling</b>2~4대, 죽은 서버 교체</p>
+    </div>
+    <div class="g"><h3>데이터 · 보안</h3>
+      <p><b>VPC</b>AZ 2개, 프라이빗 서브넷 격리</p>
+      <p><b>RDS MySQL</b>예약·정산 원장 (조인·트랜잭션)</p>
+      <p><b>DynamoDB</b>조건부 쓰기 선점, TTL 만료</p>
+      <p><b>Secrets Manager</b>DB 접속 정보</p>
+      <p><b>Parameter Store</b>서버 공용 로그인 서명 키</p>
+      <p><b>IAM</b>LabRole로 권한, 키 없음</p>
+    </div>
+    <div class="g"><h3>비동기 · AI · 운영</h3>
+      <p><b>SQS + DLQ</b>몰림 흡수, 3회 실패 격리</p>
+      <p><b>Lambda ×4</b>확정·OCR·배치·알림, 유휴 비용 0</p>
+      <p><b>SNS</b>문자·운영 알람 발행</p>
+      <p><b>Rekognition</b>학습 없이 OCR</p>
+      <p><b>EventBridge</b>서울 시간 cron</p>
+      <p><b>CloudWatch</b>로그·대시보드·경보</p>
+    </div>
+  </div>
+  <aside class="notes">시연에서 본 순서대로 "왜 이 서비스인가" 한 줄씩. RDS는 원장, DynamoDB는 몇 분만 사는 선점 정보로 역할을 나눴습니다. (25초)</aside>
+</section>
+
+<!-- 9 검증과 비용 -->
+<section class="slide" data-title="검증과 비용">
+  <h2>검증 결과와 비용</h2>
+  <div class="kpis">
+    <div><b>58/58</b><span>자동 API 테스트 통과</span></div>
+    <div><b>13/13</b><span>서버 2대 + ALB 무중단 시험</span></div>
+    <div><b>0건</b><span>동시 예약 10건 중 중복</span></div>
+    <div><b>≈ $0.10</b><span>켜 둔 동안 시간당 비용</span></div>
+  </div>
+  <ul class="plain">
+    <li>모의 AWS 통합 시험: SQS → Lambda 확정, 3회 실패 → DLQ, SNS → 알림, 클라우드 흐름 기록 12종 확인</li>
+    <li>서버리스는 시연 규모에서 거의 0원, 쉬는 동안 서버 0대·RDS 중지 → 준비부터 발표까지 약 $5 이내</li>
+    <li>NAT 게이트웨이·ElastiCache 대신 EC2 한 대가 NAT + Redis 겸함 (설정만 바꾸면 교체)</li>
+  </ul>
+  <aside class="notes">테스트 숫자와 비용만 짚고 넘어가기. (15초)</aside>
+</section>
+
+<!-- 10 정리 -->
+<section class="slide" data-title="정리와 다음 단계">
+  <h2>정리와 다음 단계</h2>
+  <div class="cols c-1-1">
+    <div class="sum">
+      <p>조회는 <b>캐시</b>로 빠르게</p>
+      <p>예약은 <b>잠금과 큐</b>로 정확하게</p>
+      <p>부가 작업은 <b>이벤트</b>로 느슨하게</p>
+      <p>서버는 <b>AZ 2개</b>로 끊기지 않게</p>
+    </div>
+    <div>
+      <h3>한계</h3>
+      <ul class="plain"><li>Learner Lab 제약으로 RDS 단일 AZ</li><li>NAT·Redis를 EC2 한 대가 겸함 (비용 절충)</li><li>실제 문자·카드 단말기 미연동</li></ul>
+      <h3>다음 단계</h3>
+      <ul class="plain"><li>Cognito 고객 로그인</li><li>카드 단말기(VAN), 문자·알림톡 대행사를 notify_worker에 연결</li><li>RDS Multi-AZ · NAT 게이트웨이 · ElastiCache 전환 (코드 변경 없음)</li></ul>
+    </div>
+  </div>
+  <aside class="notes">핵심 문장으로 마무리. (20초)</aside>
+</section>
+
+<!-- 11 질문 -->
+<section class="slide" data-title="질문">
+  <h2>질문 받겠습니다</h2>
+  <div class="arch"><img src="assets/img/arch-detail.png" alt="AWS 아키텍처 (상세)"></div>
+  <aside class="notes">상세 아키텍처를 띄워 두고 Q&A. 예상 질문은 다음 부록 슬라이드.</aside>
+</section>
+
+<!-- 부록 A 예상 질문 -->
+<section class="slide appendix" data-title="부록: 예상 질문">
+  <h2>부록 · 예상 질문</h2>
+  <div class="qa">
+    <p><b>RDS와 DynamoDB를 왜 같이?</b>RDS는 조인·집계가 필요한 원장, DynamoDB는 몇 분만 사는 선점 정보. 경합은 DynamoDB가 먼저 거르고 RDS는 조건부 업데이트로 2차 검증</p>
+    <p><b>왜 바로 저장 안 하고 SQS·Lambda로?</b>몰림 흡수(API는 202 즉시 응답), 실패해도 유실 없음(3회 재시도 → DLQ), 처리량을 API와 따로 조절</p>
+    <p><b>Lambda가 실패하면 티가 계속 잠기나?</b>DynamoDB 항목은 TTL, RDS LOCKED는 5분 뒤 배치가 반환. 워커는 같은 메시지가 두 번 와도 안전(멱등)</p>
+    <p><b>서버 1대가 죽으면?</b>ALB가 헬스 체크로 빼고 Auto Scaling이 새로 띄움. 서버가 상태가 없어 어느 서버든 같은 결과</p>
+    <p><b>RDS가 한 AZ인데?</b>Learner Lab이 Multi-AZ를 막음. DB 서브넷 그룹은 이미 AZ 2개라 실제 계정에선 설정 하나로 대기 DB 생성</p>
+    <p><b>보안은?</b>RDS·Lambda 프라이빗, 앱 서버는 ALB에서만, 비밀번호는 Secrets Manager, S3 전부 비공개(OAC·서명 URL), 직원 권한 3단계</p>
+  </div>
+</section>
+
+<!-- 부록 B 화면 -->
+<section class="slide appendix" data-title="부록: 화면">
+  <h2>부록 · 직원 운영시스템과 고객 예약 화면</h2>
+  <div class="grid4">
+    <figure><img src="assets/img/04-pos.png" alt="POS"><figcaption>태블릿 POS (락커 번호)</figcaption></figure>
+    <figure><img src="assets/img/05-daily-close.png" alt="일 마감"><figcaption>일 정산 · 마감</figcaption></figure>
+    <figure><img src="assets/img/06-customer-booking.png" alt="고객 예약"><figcaption>고객 예약 (캐시 HIT, 확정 5단계)</figcaption></figure>
+    <figure><img src="assets/img/07-system-notifications.png" alt="시스템 탭"><figcaption>시스템(AWS) 탭 · 알림 기록</figcaption></figure>
+  </div>
+</section>
+
+<!-- 부록 C AWS 콘솔 -->
+<section class="slide appendix" data-title="부록: AWS 콘솔">
+  <h2>부록 · 실제 AWS 콘솔 증거</h2>
+  <div class="grid4">
+    <figure class="aws"><img src="assets/aws/dynamodb-lock.png" alt="DynamoDB" data-ph="실제 AWS 캡처: DynamoDB 잠금 항목"><figcaption>DynamoDB 선점 잠금</figcaption></figure>
+    <figure class="aws"><img src="assets/aws/sqs-dlq.png" alt="SQS DLQ" data-ph="실제 AWS 캡처: SQS DLQ 메시지 1"><figcaption>SQS DLQ</figcaption></figure>
+    <figure class="aws"><img src="assets/aws/cloudwatch-dashboard.png" alt="CloudWatch" data-ph="실제 AWS 캡처: CloudWatch 대시보드"><figcaption>CloudWatch 대시보드</figcaption></figure>
+    <figure class="aws"><img src="assets/aws/cloudwatch-alarm.png" alt="경보" data-ph="실제 AWS 캡처: CloudWatch 경보 ALARM"><figcaption>CloudWatch 경보 → SNS</figcaption></figure>
+  </div>
+</section>
+
+</div>
+</div>
+
+<div id="hud"><span id="pageno"></span><span class="keys">← → 이동 · F 전체 화면 · N 메모 · O 목록</span></div>
+<div id="progress"><i></i></div>
+<div id="notes-pane" hidden></div>
+<div id="overview" hidden></div>
+<script src="assets/deck.js"></script>
+</body>
+</html>

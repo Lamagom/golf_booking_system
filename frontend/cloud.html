@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>클라우드 흐름 (실시간) - 연암 CC</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <style>
+    body.cloud { background: #0f1a24; color: #e6eef5; font-size: 15px; }
+    .cl-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; background: #13222f; border-bottom: 1px solid #23394b; position: sticky; top: 0; z-index: 5; }
+    .cl-head h1 { margin: 0; font-size: 19px; white-space: nowrap; }
+    .cl-head .pill { background: #1d3245; border: 1px solid #2d4a63; border-radius: 999px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
+    .cl-head .pill b { color: #ffd479; }
+    .cl-head .live { color: #5be38f; }
+    .cl-head .live.off { color: #ffb15c; }
+    .cl-head .sp { flex: 1; }
+    .cl-head button { background: #24425c; padding: 5px 12px; font-size: 13px; }
+    .cl-head button:hover { background: #2f5677; }
+    .cl-head a { color: #9cc7ea; font-size: 13px; }
+    .cl-wrap { padding: 12px 16px; display: grid; gap: 12px; }
+    .last { background: #13222f; border: 1px solid #23394b; border-radius: 10px; padding: 8px 14px; font-size: 16px; min-height: 22px; }
+    .last b { color: #ffd479; }
+    .lanes { display: grid; gap: 8px; }
+    .lane { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; background: #13222f; border: 1px solid #23394b; border-radius: 10px; padding: 8px 10px; }
+    .lane .ln { font-weight: 700; font-size: 14px; color: #9cc7ea; line-height: 1.25; }
+    .lane .ln small { display: block; font-weight: normal; color: #6f8ba3; font-size: 11px; }
+    .nodes { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; row-gap: 6px; }
+    .arrow { color: #4d6c86; align-self: center; padding: 0 4px; font-size: 16px; }
+    .sep { width: 18px; }
+    .node { position: relative; min-width: 96px; max-width: 150px; flex: 1 1 96px; background: #192c3c; border: 2px solid #2b465d; border-radius: 9px; padding: 5px 7px; transition: border-color .4s, background .4s, box-shadow .4s; }
+    .node .nm { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .node .sub { font-size: 11px; color: #8fa9bf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 14px; }
+    .node .cnt { position: absolute; top: -8px; right: -6px; background: #2b465d; color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; min-width: 18px; text-align: center; }
+    .node.hit-ok { border-color: #3ddc84; background: #173b2a; box-shadow: 0 0 14px #3ddc8499; }
+    .node.hit-reject { border-color: #ffb15c; background: #3b2e17; box-shadow: 0 0 14px #ffb15c99; }
+    .node.hit-error { border-color: #ff5d5d; background: #3e1b1b; box-shadow: 0 0 16px #ff5d5daa; }
+    .node.hit-ok .cnt { background: #22a35f; } .node.hit-reject .cnt { background: #c27a1f; } .node.hit-error .cnt { background: #c0392b; }
+    .tl { background: #13222f; border: 1px solid #23394b; border-radius: 10px; overflow: hidden; }
+    .tl table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .tl th { text-align: left; background: #1a2f41; color: #9cc7ea; font-weight: 600; padding: 6px 8px; position: sticky; top: 0; }
+    .tl td { padding: 5px 8px; border-top: 1px solid #1f3446; vertical-align: top; }
+    .tl tr.st-ok td:first-child { box-shadow: inset 4px 0 #3ddc84; }
+    .tl tr.st-reject td:first-child { box-shadow: inset 4px 0 #ffb15c; }
+    .tl tr.st-error td:first-child { box-shadow: inset 4px 0 #ff5d5d; }
+    .tl tr.st-error td { color: #ffc4c4; }
+    .tl tr.new { animation: flash 1.6s ease-out; }
+    @keyframes flash { from { background: #2c5274; } to { background: transparent; } }
+    .tl .t { font-family: Consolas, "D2Coding", monospace; white-space: nowrap; color: #b9cad8; }
+    .tl .d { font-family: Consolas, monospace; color: #ffd479; white-space: nowrap; text-align: right; }
+    .tl .svc { font-weight: 700; white-space: nowrap; }
+    .tl .org { color: #8fa9bf; font-size: 12px; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+    .tl .ref { color: #9cc7ea; white-space: nowrap; font-size: 12px; }
+    .tl .ms { color: #8fa9bf; font-size: 11px; margin-left: 4px; }
+    .tl-scroll { max-height: calc(100vh - 430px); min-height: 220px; overflow-y: auto; }
+    .empty { padding: 18px; color: #8fa9bf; text-align: center; }
+    .legend { font-size: 12px; color: #8fa9bf; display: flex; gap: 14px; flex-wrap: wrap; }
+    .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+    @media (max-width: 760px) { .lane { grid-template-columns: 1fr; } .tl .org, .tl th.org { display: none; } }
+  </style>
+</head>
+<body class="cloud">
+<div class="cl-head">
+  <h1>☁️ 클라우드 흐름 <span class="live" id="live">● 실시간</span></h1>
+  <span class="pill" id="env">환경 -</span>
+  <span class="pill" title="이 화면이 1초마다 보내는 조회 요청을 받은 서버 (ALB가 AZ 2개로 나눔)">응답 서버 <b id="srv">-</b></span>
+  <span class="pill">최근 1분 <b id="rate">0</b>건</span>
+  <span class="sp"></span>
+  <button id="btn-pause" title="스페이스바">일시정지</button>
+  <button id="btn-clear" title="시연 시작 전 기록 비우기">비우기</button>
+</div>
+
+<div class="cl-wrap">
+  <div class="last" id="last">앱에서 조회·예약·업로드를 하면 AWS 서비스를 거치는 단계가 여기에 순서대로 나타납니다.</div>
+  <div class="lanes" id="lanes"></div>
+  <div class="legend">
+    <span><i style="background:#3ddc84"></i>정상 처리</span>
+    <span><i style="background:#ffb15c"></i>거절·MISS (설계대로 막음)</span>
+    <span><i style="background:#ff5d5d"></i>실패·DLQ·경보</span>
+    <span>Δ = 바로 앞 단계와의 시간 차 · 기록은 API 서버와 Lambda가 RDS에 직접 남김</span>
+  </div>
+  <div class="tl">
+    <div class="tl-scroll">
+      <table>
+        <thead><tr><th>시각</th><th style="text-align:right">Δ</th><th>서비스</th><th>내용</th><th>대상</th><th class="org">처리한 곳</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6" class="empty">기록 대기 중...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="login-bg" id="login">
+  <form class="login-card" id="login-form" style="color:#1d2722">
+    <h2>☁️ 클라우드 흐름 로그인</h2>
+    <label>아이디 <input id="lg-id" value="front" autocomplete="username"></label>
+    <label>PIN <input id="lg-pin" type="password" inputmode="numeric" placeholder="4자리" autocomplete="current-password"></label>
+    <button type="submit">로그인</button>
+    <p class="muted" id="lg-msg">시연 계정: front/2222 · manager/1111</p>
+  </form>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// 레인(파이프라인) 정의: [노드 키, AWS 이름(기본), 콘솔에서 확인할 곳]
+const LANES = [
+  { key: "query", name: "① 조회", sub: "캐시", nodes: [
+    ["api", "EC2 API 서버", "Elastic Beanstalk > golf-api-prod > 상태"],
+    ["cache", "Redis", "golf-ops EC2 (redis6-cli) / 운영시스템 시스템 탭 히트율"],
+    ["db", "RDS MySQL", "RDS > 데이터베이스 > golf-db > 모니터링"]] },
+  { key: "booking", name: "② 예약", sub: "잠금 + 큐", nodes: [
+    ["api", "EC2 API 서버", "Elastic Beanstalk > golf-api-prod > 상태"],
+    ["lock", "DynamoDB", "DynamoDB > 테이블 > golf-teetime-locks > 항목 탐색"],
+    ["db", "RDS MySQL", "RDS > golf-db"],
+    ["queue", "SQS", "SQS > 대기열 > golf-booking-queue / golf-booking-dlq"],
+    ["worker.booking", "Lambda booking_worker", "CloudWatch > Live Tail > /aws/lambda/golf-booking-worker"],
+    ["notifier", "SNS", "SNS > 주제 > golf-notifications"],
+    ["worker.notify", "Lambda notify_worker", "CloudWatch > Live Tail > /aws/lambda/golf-notify-worker"]] },
+  { key: "score", name: "③ 스코어카드", sub: "이벤트 + AI", nodes: [
+    ["storage", "S3", "S3 > 스코어카드 버킷 > scorecards/"],
+    ["worker.ocr", "Lambda score_ocr_worker", "CloudWatch > Live Tail > /aws/lambda/golf-score-ocr-worker"],
+    ["ocr", "Rekognition", "Lambda 로그의 words, confidence"],
+    ["db", "RDS MySQL", "RDS > golf-db"],
+    ["notifier", "SNS", "SNS > 주제 > golf-notifications"],
+    ["worker.notify", "Lambda notify_worker", "Live Tail"]] },
+  { key: "ops", name: "④ 운영", sub: "배치 + 관제", nodes: [
+    ["scheduler", "EventBridge Scheduler", "EventBridge > Scheduler > 일정"],
+    ["worker.batch", "Lambda batch_worker", "Lambda > golf-batch-worker > 테스트"],
+    ["|"],
+    ["alarm", "CloudWatch 경보", "CloudWatch > 경보 > golf-dlq-not-empty"],
+    ["notifier", "SNS", "SNS > 주제 > golf-alerts"],
+    ["worker.notify", "Lambda notify_worker", "Live Tail"]] },
+];
+const SHORT = s => String(s || "").replace(/^Lambda /, "λ ");
+
+let LAST = 0, PAUSED = false, EVENTS = [], LABELS = {}, ENV = "local", FIRST = true;
+const NODE_EL = {};        // "lane|node" -> element
+const COUNT = {};
+const REF_START = {};      // ref -> 첫 단계 시각
+
+function buildLanes() {
+  $("lanes").innerHTML = LANES.map(l => `<div class="lane"><div class="ln">${l.name}<small>${l.sub}</small></div><div class="nodes">${
+    l.nodes.map((n, i) => n[0] === "|" ? `<span class="sep"></span>` :
+      `${i && l.nodes[i - 1][0] !== "|" ? '<span class="arrow">→</span>' : ""}<div class="node" id="n-${l.key}-${n[0].replace(".", "_")}" title="콘솔: ${esc(n[2])}">
+        <div class="nm">${esc(SHORT(nodeName(n)))}</div><div class="sub">&nbsp;</div><span class="cnt">0</span></div>`).join("")
+  }</div></div>`).join("");
+  LANES.forEach(l => l.nodes.forEach(n => { if (n[0] !== "|") NODE_EL[`${l.key}|${n[0]}`] = $(`n-${l.key}-${n[0].replace(".", "_")}`); }));
+}
+function nodeName(n) {
+  if (n[0] === "api") return ENV === "aws" ? "EC2 (Beanstalk)" : "API 서버";
+  return LABELS[n[0]] || n[1];
+}
+function relabel() {
+  LANES.forEach(l => l.nodes.forEach(n => {
+    const el = NODE_EL[`${l.key}|${n[0]}`];
+    if (el) el.querySelector(".nm").textContent = SHORT(nodeName(n));
+  }));
+}
+
+function laneFor(e, node) {
+  const own = LANES.find(l => l.key === e.flow && l.nodes.some(n => n[0] === node));
+  return own || LANES.find(l => l.nodes.some(n => n[0] === node));
+}
+function light(e, node, sub) {
+  const lane = laneFor(e, node);
+  if (!lane) return;
+  const key = `${lane.key}|${node}`, el = NODE_EL[key];
+  if (!el) return;
+  COUNT[key] = (COUNT[key] || 0) + 1;
+  el.querySelector(".cnt").textContent = COUNT[key];
+  el.querySelector(".sub").textContent = sub;
+  el.title = `${sub}\n콘솔: ${(lane.nodes.find(n => n[0] === node) || [])[2] || ""}`;
+  if (FIRST) return;   // 처음 불러온 과거 기록은 깜빡이지 않음
+  el.classList.remove("hit-ok", "hit-reject", "hit-error");
+  void el.offsetWidth;
+  el.classList.add(`hit-${e.status}`);
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("hit-ok", "hit-reject", "hit-error"), 1800);
+}
+
+const fmtT = ms => { const d = new Date(ms); const p = (x, n = 2) => String(x).padStart(n, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`; };
+const fmtD = ms => ms == null ? "" : ms < 1000 ? `+${ms}ms` : `+${(ms / 1000).toFixed(2)}s`;
+
+function apply(list) {
+  if (!list.length) return;
+  list.forEach(e => {
+    EVENTS.push(e);
+    const isServer = !/^Lambda /.test(e.origin) && !e.node.startsWith("worker.");
+    light(e, e.node, e.action);
+    const own = LANES.find(l => l.key === e.flow);
+    if (isServer && own && own.nodes.some(n => n[0] === "api")) light(e, "api", e.origin.replace(/^(EC2|서버) /, ""));
+    if (e.ref && !(e.ref in REF_START)) REF_START[e.ref] = e.ts_ms;
+  });
+  EVENTS.sort((a, b) => a.ts_ms - b.ts_ms || a.id - b.id);
+  if (EVENTS.length > 300) EVENTS = EVENTS.slice(-300);
+  render(new Set(FIRST ? [] : list.map(e => e.id)));
+  const latest = list.reduce((a, b) => (b.ts_ms > a.ts_ms ? b : a));
+  if (latest.ref) {
+    const steps = EVENTS.filter(e => e.ref === latest.ref);
+    const span = latest.ts_ms - REF_START[latest.ref];
+    $("last").innerHTML = `마지막 흐름 <b>${esc(latest.ref)}</b> · ${steps.length}단계 · 첫 단계부터 <b>${span < 1000 ? span + "ms" : (span / 1000).toFixed(2) + "초"}</b> · 지금: ${esc(latest.service)} - ${esc(latest.action)}`;
+  }
+}
+
+function render(fresh) {
+  if (!EVENTS.length) { $("rows").innerHTML = `<tr><td colspan="6" class="empty">기록 없음. 앱에서 조회·예약·업로드를 해 보세요.</td></tr>`; return; }
+  const rows = [];
+  for (let i = EVENTS.length - 1; i >= 0; i--) {
+    const e = EVENTS[i], prev = EVENTS[i - 1];
+    const d = prev ? e.ts_ms - prev.ts_ms : null;
+    rows.push(`<tr class="st-${e.status}${fresh.has(e.id) ? " new" : ""}"><td class="t">${fmtT(e.ts_ms)}</td><td class="d">${d != null && d < 600000 ? fmtD(d) : ""}</td>
+      <td class="svc">${esc(SHORT(e.service))}</td><td>${esc(e.action)}${e.ms != null ? `<span class="ms">(${e.ms}ms)</span>` : ""}</td>
+      <td class="ref">${esc(e.ref || "")}</td><td class="org org" title="${esc(e.origin)}">${esc(e.origin)}</td></tr>`);
+  }
+  $("rows").innerHTML = rows.join("");
+}
+
+async function poll() {
+  if (PAUSED || !AUTH.token) return;
+  try {
+    const r = await api(`/api/admin/cloud-events?${FIRST ? "limit=80" : `after=${LAST}&limit=300`}`);
+    LABELS = r.labels || {};
+    if (ENV !== r.env || FIRST) { ENV = r.env; relabel(); }
+    $("env").innerHTML = r.env === "aws" ? `AWS <b>${esc(r.region)}</b>`
+      : r.backends.lock === "dynamodb" ? `모의 AWS (${esc(r.env)})` : "로컬 (AWS 대신 메모리·스레드)";
+    $("srv").textContent = r.served_by;
+    if (r.events.length) {
+      LAST = Math.max(LAST, ...r.events.map(e => e.id));
+      apply(r.events);
+    } else if (FIRST) render(new Set());
+    FIRST = false;
+    const cut = Date.now() - 60000;
+    $("rate").textContent = EVENTS.filter(e => e.ts_ms >= cut).length;
+    $("live").className = "live"; $("live").textContent = "● 실시간";
+  } catch (err) {
+    $("live").className = "live off"; $("live").textContent = `● 연결 끊김 (${err.message})`;
+  }
+}
+
+function setPause(p) {
+  PAUSED = p;
+  $("btn-pause").textContent = p ? "다시 시작" : "일시정지";
+  $("live").className = p ? "live off" : "live";
+  $("live").textContent = p ? "❚❚ 일시정지" : "● 실시간";
+}
+$("btn-pause").onclick = () => setPause(!PAUSED);
+document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); setPause(!PAUSED); } });
+$("btn-clear").onclick = async () => {
+  try {
+    await api("/api/admin/cloud-events", { method: "DELETE" });
+    EVENTS = []; Object.keys(COUNT).forEach(k => delete COUNT[k]); Object.keys(REF_START).forEach(k => delete REF_START[k]);
+    Object.values(NODE_EL).forEach(el => { el.querySelector(".cnt").textContent = "0"; el.querySelector(".sub").innerHTML = "&nbsp;"; });
+    $("last").textContent = "기록을 비웠습니다. 앱에서 동작을 시작하세요.";
+    render(new Set());
+    toast("클라우드 흐름 기록을 비웠습니다.", "ok");
+  } catch (err) { toast(err.message, "error"); }
+};
+
+function showLogin(msg) { $("login").classList.add("on"); if (msg) $("lg-msg").textContent = msg; setTimeout(() => $("lg-pin").focus(), 50); }
+AUTH.onExpired = msg => showLogin(msg);
+$("login-form").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const r = await api("/api/admin/login", { method: "POST", body: { login_id: $("lg-id").value.trim(), pin: $("lg-pin").value } });
+    AUTH.save(r); $("login").classList.remove("on"); $("lg-pin").value = ""; poll();
+  } catch (err) { $("lg-msg").textContent = err.message; }
+};
+
+buildLanes();
+if (!AUTH.token) showLogin();
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

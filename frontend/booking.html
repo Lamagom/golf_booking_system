@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>연암 CC 티타임 예약</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>⛳ 연암 CC 티타임 예약</h1>
+  <nav><a href="booking.html" class="active">고객 예약</a><a href="index.html">운영시스템(직원)</a></nav>
+</header>
+
+<main>
+  <div class="grid-2">
+    <!-- 티타임 조회 -->
+    <section class="card">
+      <h2>티타임 조회 <small id="policy-text"></small><span id="cache-info"></span></h2>
+      <div class="row">
+        <label>라운드 날짜 <input type="date" id="f-date"></label>
+        <label>코스
+          <select id="f-course"><option value="">4개 코스 전체</option></select>
+        </label>
+        <label>부
+          <select id="f-part"><option value="">1·2·3부 전체</option></select>
+        </label>
+        <button id="btn-search">조회</button>
+      </div>
+      <div class="legend" style="margin-bottom:10px">
+        <span class="badge s-AVAILABLE">예약 가능</span><span class="badge s-LOCKED">처리 중</span>
+        <span class="badge s-CONFIRMED">예약 확정</span><span class="badge s-CHECKED_IN">내장</span>
+        <span class="badge s-COMPLETED">완료</span><span class="badge s-NO_SHOW">노쇼</span>
+      </div>
+      <div id="tee-times"><p class="muted">날짜를 선택하고 조회하세요.</p></div>
+    </section>
+
+    <!-- 예약 신청 -->
+    <section class="card">
+      <h2>예약 신청 <small>4인 1팀 기준</small></h2>
+      <div id="selected" class="summary">왼쪽에서 예약할 티타임을 선택하세요.</div>
+      <div class="row">
+        <label style="flex:1">예약자명 <input id="r-name" placeholder="홍길동" maxlength="50"></label>
+        <label>인원
+          <select id="r-players"><option value="4">4명 (1팀)</option><option value="3">3명</option></select>
+        </label>
+      </div>
+      <div class="row"><label style="flex:1">휴대폰 번호 <input id="r-phone" type="tel" inputmode="numeric" placeholder="010-1234-5678" maxlength="13"></label>
+        <span class="muted" style="align-self:end;padding-bottom:6px">예약 확인·취소와 확정 문자에 씁니다</span></div>
+      <div class="row" id="r-companions">
+        <label style="flex:1">동반자 1 <input data-comp placeholder="(선택)"></label>
+        <label style="flex:1">동반자 2 <input data-comp placeholder="(선택)"></label>
+        <label style="flex:1" id="comp3">동반자 3 <input data-comp placeholder="(선택)"></label>
+      </div>
+      <div id="price-box" class="muted"></div>
+      <div class="row" style="margin-top:10px"><button id="btn-request" disabled>예약 신청</button></div>
+      <div id="hold-box"></div>
+      <p class="flow">상태 흐름: AVAILABLE → LOCKED(선점) → CONFIRMED(워커 확정) → CHECKED_IN → COMPLETED / NO_SHOW</p>
+    </section>
+  </div>
+
+  <div class="grid-2e">
+    <!-- 내 예약 -->
+    <section class="card">
+      <h2>내 예약 내역</h2>
+      <div class="row">
+        <label style="flex:1">휴대폰 번호 <input id="m-phone" type="tel" inputmode="numeric" placeholder="010-1234-5678"></label>
+        <button id="btn-my">조회</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>일자/부/티오프</th><th>코스</th><th>인원</th><th class="num">예상(그린+카트)</th><th>상태</th><th></th></tr></thead>
+          <tbody id="my-list"><tr><td colspan="7" class="muted">휴대폰 번호로 조회하세요.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 스코어카드 업로드 -->
+    <section class="card">
+      <h2>스코어카드 업로드 <small>S3 → Lambda → Rekognition 자동 점수 기록 · <a href="assets/sample_scorecard.png" download>시연용 카드 받기</a></small></h2>
+      <form id="score-form">
+        <div class="row">
+          <label style="flex:1">휴대폰 번호 <input id="s-phone" type="tel" inputmode="numeric" required placeholder="010-1234-5678"></label>
+          <label style="flex:1">연결할 예약 (선택)
+            <select id="s-reservation"><option value="">선택 안 함</option></select>
+          </label>
+        </div>
+        <div class="row">
+          <label style="flex:1">스코어카드 이미지 (JPG/PNG, 5MB 이하 · 영문/숫자 카드)
+            <input id="s-file" type="file" accept="image/jpeg,image/png" required>
+          </label>
+          <button type="submit" id="btn-upload">업로드</button>
+        </div>
+        <img id="s-preview" class="preview" alt="" hidden>
+      </form>
+      <div id="score-result"></div>
+      <h3 style="font-size:13px;margin:14px 0 6px">내 스코어카드</h3>
+      <div id="score-list" class="muted">휴대폰 번호 입력 후 내 예약을 조회하면 함께 표시됩니다.</div>
+    </section>
+  </div>
+</main>
+
+<script>
+let META = null;
+let selected = null;
+
+const $ = id => document.getElementById(id);
+
+async function loadMeta() {
+  META = await api("/api/meta");
+  META.courses.forEach(c => $("f-course").insertAdjacentHTML("beforeend", `<option value="${c.id}">${esc(c.route)} 코스</option>`));
+  META.parts.forEach(p => $("f-part").insertAdjacentHTML("beforeend",
+    `<option value="${p.part_no}">${esc(p.name)} (${p.first_tee}~${p.last_tee})</option>`));
+  const pol = META.policy;
+  $("policy-text").textContent = `${pol.tee_interval_minutes}분 간격 티오프 · 카트비 ${manwon(pol.cart_fee_per_team)}/팀 · 캐디피 ${manwon(pol.caddie_fee_per_team)}/팀` +
+    ` · 무료 취소 주중 ${pol.cancel_free_days.WEEKDAY}일·주말 ${pol.cancel_free_days.WEEKEND}일 전까지`;
+}
+
+async function loadTeeTimes() {
+  const date = $("f-date").value;
+  if (!date) return toast("날짜를 선택하세요.", "error");
+  const q = new URLSearchParams({ play_date: date });
+  if ($("f-course").value) q.set("course_id", $("f-course").value);
+  if ($("f-part").value) q.set("part_no", $("f-part").value);
+  const box = $("tee-times");
+  box.innerHTML = `<p class="muted">불러오는 중...</p>`;
+  try {
+    const meta = await apiWithMeta(`/api/tee-times?${q}`);
+    const rows = meta.data;
+    $("cache-info").innerHTML = meta.cache ? `<span class="cache-badge cache-${meta.cache}">캐시 ${meta.cache}</span>
+      <span class="muted">서버 ${meta.serverMs}ms · 전체 ${meta.totalMs}ms</span>` : "";
+    if (!rows.length) {
+      box.innerHTML = `<p class="muted">${dayLabel(date)} 오픈된 티타임이 없습니다. (관리자 화면에서 오픈)</p>`;
+      return;
+    }
+    const courses = [...new Set(rows.map(r => r.course_code))];
+    const routeOf = Object.fromEntries(rows.map(r => [r.course_code, r.route]));
+    const parts = [...new Set(rows.map(r => r.part_no))];
+    let html = `<p class="muted">${dayLabel(date)} · ${rows[0].day_type === "WEEKEND" ? "주말 요금" : "주중 요금"} · 예약 가능 ${rows.filter(r => r.bookable).length} / ${rows.length}팀</p>`;
+    for (const p of parts) {
+      const inPart = rows.filter(r => r.part_no === p);
+      const byLabel = new Map();
+      inPart.forEach(r => byLabel.set(r.fee_label, [...(byLabel.get(r.fee_label) || []), r.price_per_player]));
+      const fees = [...byLabel.entries()].map(([l, v]) => {
+        const lo = Math.min(...v), hi = Math.max(...v);
+        return `${esc(l)} ${lo === hi ? manwon(hi) : `${manwon(lo)}~${manwon(hi)}`}`;
+      }).join(" · ");
+      html += `<div class="part-block"><h3>${esc(inPart[0].part_name)} <span class="muted">1인 그린피: ${fees}</span></h3>`;
+      html += `<div class="course-cols" style="grid-template-columns:repeat(${courses.length},1fr)">`;
+      for (const c of courses) {
+        const list = inPart.filter(r => r.course_code === c);
+        html += `<div class="course-col"><h4>${esc(routeOf[c])}</h4><div class="slots">`;
+        html += list.map(t => `
+          <button class="slot ${selected && selected.id === t.id ? "selected" : ""}" data-id="${t.id}" ${t.bookable ? "" : "disabled"}
+            title="${esc(t.fee_label)}">
+            <div class="t">${t.tee_off}</div>
+            <div class="p">${manwon(t.price_per_player)}/인</div>
+            ${t.bookable ? "" : (t.is_past && t.status === "AVAILABLE" ? `<span class="badge">마감</span>` : badge(t.status))}
+          </button>`).join("") || `<span class="muted">없음</span>`;
+        html += `</div></div>`;
+      }
+      html += `</div></div>`;
+    }
+    box.innerHTML = html;
+    box.querySelectorAll(".slot:not(:disabled)").forEach(b =>
+      b.addEventListener("click", () => selectSlot(rows.find(r => r.id === Number(b.dataset.id)))));
+  } catch (e) {
+    box.innerHTML = `<p class="muted">조회 실패: ${esc(e.message)}</p>`;
+  }
+}
+
+function selectSlot(t) {
+  selected = t;
+  document.querySelectorAll(".slot").forEach(b => b.classList.toggle("selected", Number(b.dataset.id) === t.id));
+  $("selected").innerHTML = `<b>${dayLabel(t.play_date)}</b><br>${esc(t.part_name)} · <b>${esc(t.route)} 18홀</b> · 티오프 <b>${t.tee_off}</b><br>
+    ${esc(t.fee_label)} 1인 ${won(t.price_per_player)}`;
+  $("btn-request").disabled = false;
+  updatePrice();
+}
+
+function updatePrice() {
+  if (!selected || !META) { $("price-box").textContent = ""; return; }
+  const n = Number($("r-players").value);
+  $("comp3").hidden = n < 4;
+  const green = selected.price_per_player * n;
+  const cart = META.policy.cart_fee_per_team, caddie = META.policy.caddie_fee_per_team;
+  const per = selected.price_per_player + Math.ceil(cart / n);
+  $("price-box").innerHTML = `팀: 그린피 ${won(green)} + 카트비 ${won(cart)} = <b>${won(green + cart)}</b> (프런트에서 개인별·일괄 결제)<br>
+    1인 예상: 그린피 ${won(selected.price_per_player)} + 카트비 ${won(Math.ceil(cart / n))} = <b>${won(per)}</b> · 캐디피 ${won(caddie)}/팀은 캐디에게 현장 지급`;
+}
+
+async function requestReservation() {
+  if (!selected) return;
+  const body = { tee_time_id: selected.id, customer_name: $("r-name").value.trim(),
+                 phone: $("r-phone").value.trim(), players: Number($("r-players").value),
+                 companions: [...document.querySelectorAll("[data-comp]")].map(i => i.value.trim()).filter(Boolean)
+                   .slice(0, Number($("r-players").value) - 1) };
+  if (!body.customer_name || !/^0\d{1,2}-?\d{3,4}-?\d{4}$/.test(body.phone)) return toast("예약자명과 휴대폰 번호(010-1234-5678)를 입력하세요.", "error");
+  localStorage.setItem("golf_phone", body.phone);
+  $("btn-request").disabled = true;
+  const pipe = META.pipeline || {};
+  const labels = [
+    `선점 잠금 (${pipe.lock === "dynamodb" ? "DynamoDB 조건부 쓰기" : "로컬 잠금"})`,
+    "RDS 예약 생성 (LOCKED)",
+    `확정 요청 전송 (${pipe.queue === "sqs" ? "Amazon SQS" : "로컬 큐"})`,
+    `워커 확정 (${pipe.queue === "sqs" ? "Lambda booking_worker → RDS" : "로컬 워커"})`,
+    `확정 문자 (${pipe.notifier === "sns" ? "Amazon SNS → Lambda notify_worker" : "로컬 기록"})`,
+  ];
+  const render = states => $("hold-box").innerHTML = `<div class="hold">${pipelineHtml(labels.map((l, i) => [l, states[i]]))}<div id="hold-extra"></div></div>`;
+  render(["run", "wait", "wait", "wait", "wait"]);
+  const t0 = performance.now();
+  let r;
+  try {
+    r = await api("/api/reservations", { method: "POST", body });
+  } catch (e) {
+    render(["fail", "wait", "wait", "wait", "wait"]);
+    $("hold-extra").innerHTML = `<b style="color:var(--red)">${esc(e.message)}</b>`;
+    toast(e.message, "error");
+    $("btn-request").disabled = false;
+    loadTeeTimes();
+    return;
+  }
+  render(["done", "done", "done", "run", "wait"]);
+  $("hold-extra").innerHTML = `예약 #${r.id} ${badge(r.status)} · 응답 ${Math.round(performance.now() - t0)}ms (202 Accepted)`;
+  loadTeeTimes();
+  const deadline = Date.now() + META.policy.hold_minutes * 60000;
+  while (Date.now() < deadline) {
+    await sleep(1000);
+    let cur;
+    try { cur = await api(`/api/reservations/${r.id}?phone=${encodeURIComponent(r.phone)}`); } catch { continue; }
+    if (cur.status === "CONFIRMED") {
+      render(["done", "done", "done", "done", "done"]);
+      $("hold-extra").innerHTML = `<div class="summary" style="margin:6px 0 0">예약 #${cur.id} ${badge(cur.status)}
+        ${esc(cur.part_name)} ${esc(cur.route)} ${cur.tee_off} · ${cur.players}명 · 확정까지 ${((performance.now() - t0) / 1000).toFixed(1)}초</div>`;
+      toast("예약이 확정되었습니다. 확정 문자가 발송되었습니다.", "success");
+      afterChange(r.phone);
+      return;
+    }
+    if (cur.status === "CANCELLED") {
+      render(["done", "done", "done", "fail", "wait"]);
+      $("hold-extra").innerHTML = `예약이 취소되었습니다 (${esc(cur.cancel_reason || "")}).`;
+      afterChange(r.phone);
+      return;
+    }
+    if (Date.now() - t0 > 20000 && !$("btn-manual")) {
+      $("hold-extra").insertAdjacentHTML("beforeend", `<div class="row" style="margin:8px 0 0">
+        <span class="muted">워커 확정이 지연되고 있습니다 (DLQ 확인).</span>
+        <button class="sm" id="btn-manual">수동 확정</button><button class="sm secondary" id="btn-release">신청 취소</button></div>`);
+      $("btn-manual").onclick = async () => {
+        try { await api(`/api/reservations/${r.id}/confirm`, { method: "POST", body: { phone: r.phone } }); toast("수동 확정했습니다.", "success"); }
+        catch (e) { toast(e.message, "error"); }
+      };
+      $("btn-release").onclick = async () => {
+        try { await api(`/api/reservations/${r.id}/cancel`, { method: "POST", body: { phone: r.phone } }); }
+        catch (e) { toast(e.message, "error"); }
+      };
+    }
+  }
+  $("hold-extra").innerHTML = "확정 시간이 지나 티타임이 자동 반환되었습니다.";
+  loadTeeTimes();
+}
+
+function afterChange(phone) {
+  selected = null;
+  $("btn-request").disabled = true;
+  $("selected").textContent = "왼쪽에서 예약할 티타임을 선택하세요.";
+  $("price-box").textContent = "";
+  loadTeeTimes();
+  $("m-phone").value = phone;
+  loadMyReservations();
+}
+
+async function loadMyReservations() {
+  const phone = $("m-phone").value.trim();
+  if (!phone) return toast("휴대폰 번호를 입력하세요.", "error");
+  localStorage.setItem("golf_phone", phone);
+  $("s-phone").value = phone;
+  const tbody = $("my-list");
+  try {
+    const rows = await api(`/api/reservations?phone=${encodeURIComponent(phone)}`);
+    tbody.innerHTML = rows.length ? rows.map(r => `
+      <tr>
+        <td>${r.id}</td>
+        <td>${r.play_date}<br><span class="muted">${esc(r.part_name)} ${r.tee_off}</span></td>
+        <td>${esc(r.route)}</td>
+        <td>${r.players}명</td>
+        <td class="num">${won(r.green_fee + r.cart_fee)}</td>
+        <td>${badge(r.status)}</td>
+        <td>
+          ${r.status === "LOCKED" ? `<button class="sm" data-act="confirm" data-id="${r.id}">확정</button>` : ""}
+          ${r.cancellable ? `<button class="sm danger" data-act="cancel" data-id="${r.id}">취소</button>` : ""}
+          ${r.cancellable && r.cancel_penalty && r.status === "CONFIRMED" ? `<br><span class="muted">${r.cancel_penalty.amount
+            ? `지금 취소 시 위약금 ${won(r.cancel_penalty.amount)}` : `${r.cancel_penalty.free_until}까지 무료 취소`}</span>` : ""}
+        </td>
+      </tr>`).join("") : `<tr><td colspan="7" class="muted">예약 내역이 없습니다.</td></tr>`;
+    tbody.querySelectorAll("button[data-act]").forEach(b => b.addEventListener("click", async () => {
+      const act = b.dataset.act;
+      const p = (rows.find(x => x.id === Number(b.dataset.id)) || {}).cancel_penalty;
+      const warn = p && p.amount ? `\n무료 취소 기한(${p.free_until})이 지나 위약금 ${won(p.amount)}(${p.label})이 부과됩니다.` : "";
+      if (act === "cancel" && !confirm(`예약 #${b.dataset.id}을(를) 취소할까요?${warn}`)) return;
+      try {
+        await api(`/api/reservations/${b.dataset.id}/${act}`, { method: "POST", body: { phone } });
+        toast(act === "cancel" ? "예약을 취소했습니다." : "예약을 확정했습니다.", "success");
+        loadMyReservations();
+        loadTeeTimes();
+      } catch (e) { toast(e.message, "error"); }
+    }));
+    const sel = $("s-reservation");
+    sel.innerHTML = `<option value="">선택 안 함</option>` + rows
+      .filter(r => ["CONFIRMED", "CHECKED_IN", "COMPLETED"].includes(r.status))
+      .map(r => `<option value="${r.id}">#${r.id} ${r.play_date} ${esc(r.part_name)} ${r.tee_off} ${esc(r.route)}</option>`).join("");
+    loadScorecards(phone);
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="7" class="muted">${esc(e.message)}</td></tr>`;
+  }
+}
+
+function renderScore(s) {
+  const p = s.parsed || {};
+  const holes = p.holes || [];
+  const grid = holes.length ? `<div class="holes">
+      ${holes.slice(0, 9).map(h => `<div class="h">${h.hole}</div>`).join("")}
+      ${holes.slice(0, 9).map(h => `<div>${h.score}</div>`).join("")}
+      ${holes.slice(9).map(h => `<div class="h">${h.hole}</div>`).join("")}
+      ${holes.slice(9).map(h => `<div>${h.score}</div>`).join("")}
+    </div>` : "";
+  return `<div class="summary">
+      ${s.file_url ? `<a href="${absUrl(s.file_url)}" target="_blank"><img class="preview" style="max-height:90px;float:right;margin:0 0 6px 8px" src="${absUrl(s.file_url)}" alt=""></a>` : ""}
+      <b>#${s.id}</b> ${esc(s.original_name)} ${s.reservation_id ? `(예약 #${s.reservation_id})` : ""}<br>
+      총 <b>${s.total_score ?? "-"}</b>타 (파 ${p.par_total ?? "-"}, ${p.over_par >= 0 ? "+" : ""}${p.over_par ?? ""}) · 엔진 ${esc(p.engine || "-")} · ${esc(s.ocr_status)}${p.confidence ? ` · 신뢰도 ${Math.round(p.confidence * 100)}%` : ""}
+      ${grid}
+      <div class="muted" style="clear:both">${esc(p.note || "")}</div>
+    </div>`;
+}
+
+async function loadScorecards(phone) {
+  try {
+    const rows = await api(`/api/scorecards?phone=${encodeURIComponent(phone)}`);
+    $("score-list").innerHTML = rows.length ? rows.slice(0, 5).map(renderScore).join("") : "업로드한 스코어카드가 없습니다.";
+  } catch (e) { $("score-list").textContent = e.message; }
+}
+
+async function uploadScorecard(ev) {
+  ev.preventDefault();
+  const file = $("s-file").files[0];
+  const phone = $("s-phone").value.trim();
+  if (!file || !phone) return toast("휴대폰 번호와 파일을 입력하세요.", "error");
+  const pipe = META.pipeline || {};
+  const labels = [
+    "업로드 URL 발급 (API)",
+    pipe.storage === "s3" ? "브라우저 → Amazon S3 직접 업로드 (Presigned POST)" : "로컬 스토리지 업로드",
+    pipe.ocr === "rekognition" ? "S3 이벤트 → Lambda score_ocr_worker → Rekognition DetectText" : "로컬 워커 → 더미 OCR",
+    `점수 RDS 기록 + 결과 문자 (${pipe.notifier === "sns" ? "SNS → Lambda" : "로컬 기록"})`,
+  ];
+  const render = (states, extra = "") => $("score-result").innerHTML = pipelineHtml(labels.map((l, i) => [l, states[i]])) + extra;
+  $("btn-upload").disabled = true;
+  try {
+    render(["run", "wait", "wait", "wait"]);
+    const t0 = performance.now();
+    const res = await api("/api/scorecards/upload-url", { method: "POST", body: {
+      phone, reservation_id: $("s-reservation").value ? Number($("s-reservation").value) : null,
+      filename: file.name, content_type: file.type, size: file.size } });
+    render(["done", "run", "wait", "wait"]);
+    const fd = new FormData();
+    Object.entries(res.upload.fields).forEach(([k, v]) => fd.append(k, v));
+    fd.append("file", file);  // S3 Presigned POST는 file이 마지막 필드여야 함
+    const up = await fetch(absUrl(res.upload.url), { method: "POST", body: fd });
+    if (!up.ok) throw new Error(`스토리지 업로드 실패 (HTTP ${up.status})`);
+    render(["done", "done", "run", "wait"]);
+    const id = res.scorecard.id;
+    for (let i = 0; i < 90; i++) {
+      await sleep(1000);
+      const s = await api(`/api/scorecards/${id}?phone=${encodeURIComponent(phone)}`);
+      if (!["UPLOADING", "PROCESSING"].includes(s.ocr_status)) {
+        const failed = s.ocr_status === "FAILED";
+        render(["done", "done", failed ? "fail" : "done", failed ? "wait" : "done"],
+          `<div class="muted">처리 시간 ${((performance.now() - t0) / 1000).toFixed(1)}초</div>` + renderScore(s));
+        toast(failed ? "점수 인식에 실패했습니다." : `분석 완료: 총 ${s.total_score}타`, failed ? "error" : "success");
+        loadScorecards(phone);
+        return;
+      }
+    }
+    throw new Error("OCR 처리 대기 시간이 초과되었습니다.");
+  } catch (e) { toast(e.message, "error"); $("score-result").insertAdjacentHTML("beforeend", `<p class="muted">${esc(e.message)}</p>`); }
+  finally { $("btn-upload").disabled = false; }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  $("f-date").value = localDate(1);
+  const saved = localStorage.getItem("golf_phone") || "";
+  ["r-phone", "m-phone", "s-phone"].forEach(id => $(id).value = saved);
+  $("btn-search").onclick = loadTeeTimes;
+  ["f-date", "f-course", "f-part"].forEach(id => $(id).addEventListener("change", loadTeeTimes));
+  $("r-players").onchange = updatePrice;
+  $("btn-request").onclick = requestReservation;
+  $("btn-my").onclick = loadMyReservations;
+  $("score-form").addEventListener("submit", uploadScorecard);
+  $("s-file").addEventListener("change", () => {
+    const f = $("s-file").files[0];
+    if (f) { $("s-preview").src = URL.createObjectURL(f); $("s-preview").hidden = false; }
+  });
+  try { await loadMeta(); await loadTeeTimes(); } catch (e) { toast(`서버 연결 실패: ${e.message}`, "error"); }
+  if (saved) loadMyReservations();
+});
+</script>
+</body>
+</html>

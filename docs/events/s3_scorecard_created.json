@@ -1,0 +1,12 @@
+{
+  "Records": [
+    {
+      "eventSource": "aws:s3",
+      "eventName": "ObjectCreated:Put",
+      "s3": {
+        "bucket": {"name": "golf-scorecards-CHANGE-ME"},
+        "object": {"key": "scorecards/sample_scorecard.png", "size": 40000}
+      }
+    }
+  ]
+}

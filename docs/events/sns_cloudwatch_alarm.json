@@ -1,0 +1,14 @@
+{
+  "Records": [
+    {
+      "EventSource": "aws:sns",
+      "Sns": {
+        "MessageId": "test-alarm-0001",
+        "TopicArn": "arn:aws:sns:us-east-1:123456789012:golf-alerts",
+        "Subject": "ALARM: \"golf-dlq-not-empty\" in US East (N. Virginia)",
+        "Message": "{\"AlarmName\":\"golf-dlq-not-empty\",\"NewStateValue\":\"ALARM\",\"NewStateReason\":\"Threshold Crossed: 1 datapoint [1.0] was >= the threshold (1.0).\"}",
+        "MessageAttributes": {}
+      }
+    }
+  ]
+}

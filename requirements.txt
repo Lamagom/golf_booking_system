@@ -1,0 +1,10 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+SQLAlchemy==2.0.40
+python-multipart==0.0.20
+# Phase 2: RDS MySQL + Secrets Manager
+PyMySQL==1.1.1
+cryptography==44.0.2
+boto3==1.37.38
+# Phase 3: Redis cache
+redis==5.2.1

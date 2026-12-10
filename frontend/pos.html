@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>연암 CC 태블릿 POS</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <style>
+    body.tpos { font-size: 16px; background: #eef2ef; user-select: none; }
+    .tpos header { background: #183a2a; padding: 10px 16px; }
+    .tpos header h1 { font-size: 18px; }
+    .tpos header .r { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+    .tpos header a { color: #cfe3d7; }
+    .outlets { display: flex; gap: 6px; padding: 10px 16px; background: #224d38; overflow-x: auto; }
+    .outlets button { background: transparent; color: #cfe3d7; border: 1px solid #4f7d65; font-size: 16px; padding: 12px 18px; border-radius: 10px; white-space: nowrap; }
+    .outlets button.on { background: #8fd3a8; color: #10301f; border-color: #8fd3a8; font-weight: 700; }
+    .wrap { display: grid; grid-template-columns: 290px 1fr 380px; gap: 12px; padding: 12px; min-height: calc(100vh - 130px); }
+    @media (max-width: 1100px) { .wrap { grid-template-columns: 1fr 1fr; } .bill { grid-column: 1 / -1; } }
+    @media (max-width: 700px) { .wrap { grid-template-columns: 1fr; } }
+    .panel { background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+    .panel h2 { margin: 0 0 10px; font-size: 16px; }
+    .display { font-size: 40px; font-weight: 800; text-align: center; padding: 10px; border: 2px solid var(--line); border-radius: 12px; letter-spacing: 4px; min-height: 68px; font-variant-numeric: tabular-nums; }
+    .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .keypad button { font-size: 26px; padding: 16px 0; background: #f4f7f5; color: var(--text); border: 1px solid var(--line); border-radius: 12px; }
+    .keypad button:active { background: var(--green-l); }
+    .keypad button.go { background: var(--green); color: #fff; font-size: 20px; }
+    .guest { margin-top: 12px; padding: 12px; border-radius: 12px; background: #f7f9f8; border: 2px dashed var(--line); min-height: 90px; }
+    .guest.ok { border: 2px solid var(--green); background: var(--green-l); }
+    .guest .nm { font-size: 22px; font-weight: 800; }
+    .toggle { display: flex; gap: 6px; margin-top: 10px; }
+    .toggle button { flex: 1; font-size: 15px; padding: 12px 0; background: #fff; color: var(--text); border: 2px solid var(--line); border-radius: 10px; }
+    .toggle button.on { border-color: var(--green); background: var(--green); color: #fff; font-weight: 700; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .tiles button { background: #fff; color: var(--text); border: 2px solid var(--line); border-radius: 14px; padding: 18px 12px; text-align: left; font-size: 18px; font-weight: 700; min-height: 92px; }
+    .tiles button small { display: block; font-size: 14px; color: var(--muted); font-weight: 400; margin-top: 6px; }
+    .tiles button:active { background: var(--green-l); border-color: var(--green); }
+    .qty { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 16px; }
+    .qty button { width: 52px; height: 46px; font-size: 24px; padding: 0; border-radius: 10px; }
+    .qty b { font-size: 26px; min-width: 40px; text-align: center; }
+    .bill table td { font-size: 14px; padding: 7px 4px; }
+    .bill .sum { font-size: 20px; font-weight: 800; text-align: right; margin-top: 10px; }
+    .bill .undo { font-size: 13px; padding: 6px 10px; white-space: nowrap; }
+    .bill td { word-break: keep-all; }
+  </style>
+</head>
+<body class="tpos">
+<header>
+  <h1>⛳ <span id="club">연암 CC</span> 태블릿 POS</h1>
+  <div class="r"><span id="today"></span><span id="who"></span><a href="index.html">운영시스템</a></div>
+</header>
+<div class="outlets" id="outlets"></div>
+<div class="wrap">
+  <section class="panel">
+    <h2>락커 번호</h2>
+    <div class="display" id="disp"></div>
+    <div class="keypad" id="keypad"></div>
+    <div class="guest" id="guest"><span class="muted">락커 키 번호를 누르고 [조회]</span></div>
+    <div class="toggle"><button id="t-me" class="on">개인 계산</button><button id="t-team">팀 공동 (1/N)</button></div>
+  </section>
+  <section class="panel">
+    <div class="qty"><span>수량</span><button class="secondary" id="q-minus">−</button><b id="qty">1</b><button class="secondary" id="q-plus">+</button>
+      <span class="muted" style="margin-left:auto">메뉴를 누르면 바로 전표가 달립니다</span></div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+  <section class="panel bill">
+    <h2>이 팀의 부대 매출</h2>
+    <div id="bill" class="muted">-</div>
+  </section>
+</div>
+
+<div class="login-bg" id="login">
+  <form class="login-card" id="login-form">
+    <h2>⛳ POS 로그인</h2>
+    <label>아이디 <input id="lg-id" value="pos" autocomplete="username"></label>
+    <label>PIN <input id="lg-pin" type="password" inputmode="numeric" placeholder="4자리" autocomplete="current-password"></label>
+    <button type="submit">로그인</button>
+    <p class="muted" id="lg-msg">시연 계정: pos/3333 (그늘집) · front/2222 · manager/1111</p>
+  </form>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let META = null, OUTLET = "SNACK_OUT", NO = "", TARGET = null, TEAM = false, QTY = 1;
+const today = () => localDate(0);
+
+function showLogin(msg) { $("login").classList.add("on"); if (msg) $("lg-msg").textContent = msg; setTimeout(() => $("lg-pin").focus(), 50); }
+function who() {
+  const s = AUTH.staff;
+  $("who").innerHTML = s ? `${esc(s.name)} (${esc(s.role_label)}) <a href="#" id="logout">로그아웃</a>` : "";
+  if (s) $("logout").onclick = e => { e.preventDefault(); AUTH.clear(); location.reload(); };
+}
+
+function renderOutlets() {
+  $("outlets").innerHTML = Object.entries(META.pos.outlets).filter(([k]) => k !== "FRONT")
+    .map(([k, v]) => `<button data-o="${k}" class="${k === OUTLET ? "on" : ""}">${esc(v)}</button>`).join("");
+  $("outlets").querySelectorAll("button").forEach(b => b.onclick = () => { OUTLET = b.dataset.o; localStorage.setItem("pos_outlet", OUTLET); renderOutlets(); renderTiles(); });
+}
+function renderTiles() {
+  $("tiles").innerHTML = META.pos.menu.filter(m => m.outlet === OUTLET).map(m => `<button data-m="${m.code}">${esc(m.name)}<small>${won(m.price)}</small></button>`).join("");
+  $("tiles").querySelectorAll("button").forEach(b => b.onclick = () => addCharge(b.dataset.m));
+}
+function renderKeypad() {
+  $("keypad").innerHTML = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "←", "0", "조회"]
+    .map(k => `<button class="${k === "조회" ? "go" : ""}" data-k="${k}">${k}</button>`).join("");
+  $("keypad").querySelectorAll("button").forEach(b => b.onclick = () => key(b.dataset.k));
+}
+function key(k) {
+  if (k === "←") NO = NO.slice(0, -1);
+  else if (k === "조회") return find();
+  else if (NO.length < 5) NO += k;
+  $("disp").textContent = NO;
+}
+function setTeam(on) { TEAM = on; $("t-me").classList.toggle("on", !on); $("t-team").classList.toggle("on", on); }
+function setQty(n) { QTY = Math.max(1, Math.min(20, n)); $("qty").textContent = QTY; }
+
+async function find() {
+  if (!NO) return toast("락커 번호를 누르세요.", "error");
+  try {
+    TARGET = await api(`/api/admin/lockers/${NO}?play_date=${today()}`);
+    $("guest").className = `guest ${TARGET.pos_open ? "ok" : ""}`;
+    $("guest").innerHTML = `<div class="nm">${TARGET.locker_no} · ${esc(TARGET.name)}</div>
+      <div class="muted">예약 #${TARGET.reservation_id} · 대표 ${esc(TARGET.booker)} 팀 ${badge(TARGET.status)}</div>
+      ${TARGET.pos_open ? "" : `<div class="bal-x">라운드 중인 팀이 아니어서 계산을 달 수 없습니다.</div>`}`;
+    setTeam(false);
+    loadBill();
+  } catch (e) { TARGET = null; $("guest").className = "guest"; $("guest").textContent = e.message; $("bill").textContent = "-"; }
+}
+async function addCharge(code) {
+  if (!TARGET) return toast("먼저 락커 번호를 조회하세요.", "error");
+  try {
+    await api(`/api/admin/reservations/${TARGET.reservation_id}/charges`, { method: "POST",
+      body: { member_id: TEAM ? null : TARGET.member_id, menu_code: code, qty: QTY } });
+    const m = META.pos.menu.find(x => x.code === code);
+    toast(`${TEAM ? "팀 공동" : TARGET.name} · ${m.name} ×${QTY} 계산 완료`, "success");
+    setQty(1);
+    loadBill();
+  } catch (e) { toast(e.message, "error"); }
+}
+async function loadBill() {
+  const d = await api(`/api/admin/reservations/${TARGET.reservation_id}/detail`);
+  const me = AUTH.staff ? AUTH.staff.name : "";
+  const rows = d.charges.filter(c => !c.auto);
+  $("bill").innerHTML = `<table class="compact"><tbody>${rows.map(c => `<tr class="${c.voided ? "void" : ""}"><td>${esc(c.member)}<br><small class="muted">${esc(c.outlet_label)} · ${esc((c.created_at || "").slice(11, 16))}</small></td>
+      <td>${esc(c.item)} ×${c.qty}</td><td class="num">${won(c.amount)}</td>
+      <td>${!c.voided && d.pos_open && (c.created_by === me || AUTH.staff.role !== "POS") ? `<button class="sm secondary undo" data-v="${c.id}">취소</button>` : ""}</td></tr>`).join("")
+      || `<tr><td class="muted">부대 매출 없음</td></tr>`}</tbody></table>
+    <div class="sum">부대 매출 ${won(rows.filter(c => !c.voided).reduce((a, c) => a + c.amount, 0))}</div>
+    <div class="muted" style="text-align:right">정산은 퇴장 시 프런트에서</div>`;
+  $("bill").querySelectorAll("button[data-v]").forEach(b => b.onclick = async () => {
+    try { await api(`/api/admin/charges/${b.dataset.v}/void`, { method: "POST" }); toast("전표를 취소했습니다.", "success"); loadBill(); }
+    catch (e) { toast(e.message, "error"); }
+  });
+}
+
+async function start() {
+  try {
+    await api("/api/admin/me");
+    META = await api("/api/meta");
+    $("club").textContent = META.club.name;
+    OUTLET = localStorage.getItem("pos_outlet") || OUTLET;
+    renderOutlets(); renderTiles(); renderKeypad();
+  } catch (e) { if (e.status !== 401) toast(e.message, "error"); }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("today").textContent = dayLabel(today());
+  AUTH.onExpired = msg => { AUTH.clear(); who(); showLogin(msg); };
+  $("login-form").onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/admin/login", { method: "POST", body: { login_id: $("lg-id").value.trim(), pin: $("lg-pin").value } });
+      AUTH.save(r); who(); $("login").classList.remove("on"); $("lg-pin").value = ""; start();
+    } catch (err) { $("lg-msg").textContent = err.message; }
+  };
+  $("t-me").onclick = () => setTeam(false);
+  $("t-team").onclick = () => setTeam(true);
+  $("q-minus").onclick = () => setQty(QTY - 1);
+  $("q-plus").onclick = () => setQty(QTY + 1);
+  document.addEventListener("keydown", e => {
+    if (/INPUT/.test(document.activeElement.tagName)) return;
+    if (/^[0-9]$/.test(e.key)) key(e.key);
+    if (e.key === "Backspace") key("←");
+    if (e.key === "Enter") key("조회");
+  });
+  who();
+  if (AUTH.token) start(); else showLogin();
+});
+</script>
+</body>
+</html>

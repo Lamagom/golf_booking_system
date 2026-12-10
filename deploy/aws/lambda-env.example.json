@@ -1,0 +1,21 @@
+{
+  "_설명": "Lambda 4종 공통 환경 변수 (콘솔 > 구성 > 환경 변수). '_'로 시작하는 키는 넣지 마세요.",
+  "APP_ENV": "aws",
+  "DB_SECRET_ID": "golf/rds/mysql",
+  "DB_NAME": "golfdb",
+  "STORAGE_BACKEND": "s3",
+  "S3_BUCKET": "golf-scorecards-CHANGE-ME",
+  "LOCK_BACKEND": "dynamodb",
+  "LOCK_TABLE": "golf-teetime-locks",
+  "QUEUE_BACKEND": "sqs",
+  "SQS_QUEUE_URL": "https://sqs.us-east-1.amazonaws.com/ACCOUNT_ID/golf-booking-queue",
+  "CACHE_BACKEND": "redis",
+  "REDIS_URL": "redis://:<비밀번호>@<golf-api EC2 사설 IP>:6379/0",
+  "_REDIS_URL_설명": "setup_nat_redis.sh 출력값 그대로. 시연 당일 ElastiCache를 쓰면 redis://<기본 엔드포인트>:6379/0",
+  "OCR_BACKEND": "rekognition",
+  "NOTIFIER_BACKEND": "sns",
+  "SNS_TOPIC_ARN": "arn:aws:sns:us-east-1:ACCOUNT_ID:golf-notifications",
+  "METRICS_BACKEND": "emf",
+  "METRICS_NAMESPACE": "GolfBooking",
+  "TZ": "Asia/Seoul"
+}

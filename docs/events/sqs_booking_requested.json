@@ -1,0 +1,12 @@
+{
+  "Records": [
+    {
+      "messageId": "test-0001",
+      "receiptHandle": "test",
+      "body": "{\"id\": \"manual-test\", \"topic\": \"booking.requested\", \"payload\": {\"reservation_id\": 1, \"tee_time_id\": 1, \"requested_at\": \"2026-12-08T12:00:00.000\"}}",
+      "attributes": {"ApproximateReceiveCount": "1"},
+      "messageAttributes": {"topic": {"stringValue": "booking.requested", "dataType": "String"}},
+      "eventSource": "aws:sqs"
+    }
+  ]
+}

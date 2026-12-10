@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>연암 CC 골프장 운영시스템</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+</head>
+<body class="erp">
+<header>
+  <h1>⛳ <span id="club-name">연암 CC</span> 골프장 운영시스템</h1>
+  <div class="search-box">
+    <input id="q" placeholder="통합 검색: 이름 · 전화 뒷자리 · 락커 · #예약번호   ( / )" autocomplete="off">
+    <div class="search-result" id="q-result"></div>
+  </div>
+  <div class="biz">
+    <label style="flex-direction:row;align-items:center;gap:6px;color:#cfe3d7">영업일자 <input type="date" id="biz-date"></label>
+    <button class="sm secondary" id="btn-today">오늘</button>
+    <span id="biz-closed"></span>
+    <span id="who" class="who"></span>
+    <nav><a href="cloud.html" id="open-cloud" title="AWS 서비스를 거치는 단계를 실시간으로 보는 창 (시연용, 화면 오른쪽에 띄움)">☁️ 클라우드 흐름</a><a href="pos.html" class="need-any">태블릿 POS</a><a href="booking.html">고객 예약(웹)</a></nav>
+  </div>
+</header>
+<div class="tabs" id="tabs">
+  <button data-tab="sheet" class="on">예약현황판 <kbd>Alt+1</kbd></button>
+  <button data-tab="front" class="need-front">프런트 · 배정 <kbd>Alt+2</kbd></button>
+  <button data-tab="pos">그늘집 · 식당 POS <kbd>Alt+3</kbd></button>
+  <button data-tab="settle" class="need-front">정산 · 일마감 <kbd>Alt+4</kbd></button>
+  <button data-tab="stats" class="need-manager">매출통계 · 티오픈 <kbd>Alt+5</kbd></button>
+  <button data-tab="system">시스템(AWS) <kbd>Alt+6</kbd></button>
+  <span class="keys"><span id="served-by" title="이 화면의 마지막 요청을 처리한 서버 (ALB → Elastic Beanstalk 인스턴스)"></span> · <kbd>/</kbd> 검색 · <kbd>Esc</kbd> 닫기 · <kbd>?</kbd> 단축키</span>
+</div>
+<div id="move-banner" class="move-banner"></div>
+
+<main>
+  <!-- ============ 예약현황판 ============ -->
+  <div class="pane on" id="pane-sheet">
+    <section class="card">
+      <h2>예약현황판 <small id="sheet-title"></small><span id="cache-info"></span></h2>
+      <div class="row" style="justify-content:space-between">
+        <div class="counters" id="sheet-counters"></div>
+        <div class="row" style="margin:0">
+          <label>부 <select id="sheet-part"><option value="">전체</option></select></label>
+          <label style="flex-direction:row;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="sheet-auto" checked> 자동 갱신(20초)</label>
+          <span class="muted" id="sheet-stamp"></span>
+          <button class="secondary" id="btn-sheet">새로고침</button>
+        </div>
+      </div>
+      <div class="legend" style="margin-bottom:8px">
+        <span class="badge s-AVAILABLE">빈 티</span><span class="badge s-LOCKED">선점 중</span><span class="badge s-CONFIRMED">예약 확정</span>
+        <span class="badge s-CHECKED_IN">내장(라운드 중)</span><span class="badge s-COMPLETED">퇴장(정산 완료)</span><span class="badge s-NO_SHOW">노쇼</span>
+        <span class="join-flag">조인 가능</span>
+        <span class="muted">· 칸을 누르면 팀 상세(팀원·도착·락커·정산)가 열립니다. 빈 티는 전화 예약, 티 이동 중에는 옮길 칸을 누르세요.</span>
+      </div>
+      <table class="sheet" id="sheet"></table>
+    </section>
+  </div>
+
+  <!-- ============ 프런트 · 배정 ============ -->
+  <div class="pane" id="pane-front">
+    <section class="card">
+      <h2>프런트 데스크 <small>내장 체크인 → 락커·카트·캐디 자동 배정 · 노쇼 처리</small></h2>
+      <div class="row">
+        <label>상태
+          <select id="rv-status">
+            <option value="">전체</option><option value="CONFIRMED">예약 확정(도착 전)</option><option value="CHECKED_IN">내장(라운드 중)</option>
+            <option value="COMPLETED">퇴장</option><option value="NO_SHOW">노쇼</option><option value="LOCKED">선점 중</option><option value="CANCELLED">취소</option>
+          </select>
+        </label>
+        <button id="btn-rv">조회</button><span class="muted" id="rv-count"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>#</th><th>부</th><th>티오프</th><th>코스</th><th>대표</th><th>팀원</th><th class="num">인원</th><th>카트</th><th>캐디</th><th>상태</th><th>처리</th></tr></thead>
+          <tbody id="rv-list"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="card">
+      <h2>캐디 배정 현황 <small>순번제: 당일 라운드 수가 적은 캐디부터 자동 배정</small></h2>
+      <div class="table-wrap" style="max-height:320px">
+        <table class="compact"><thead><tr><th>번호</th><th>이름</th><th class="num">당일 라운드</th><th>현재</th></tr></thead><tbody id="caddie-list"></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ POS ============ -->
+  <div class="pane" id="pane-pos">
+    <div class="grid-2">
+      <section class="card">
+        <h2>그늘집 · 식당 POS <small>락커 번호로 계산을 달고 퇴장 시 프런트에서 일괄 정산</small></h2>
+        <div class="row">
+          <label>영업장 <select id="pos-outlet"></select></label>
+          <label>락커 번호 <input id="pos-locker" type="number" min="1" placeholder="101" style="width:110px"></label>
+          <label>수량 <input id="pos-qty" type="number" min="1" value="1" style="width:70px"></label>
+          <button id="btn-pos-find">조회</button>
+          <label style="flex-direction:row;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="pos-team"> 팀 공동(1/N)</label>
+        </div>
+        <div id="pos-target" class="pos-target muted">락커 번호를 입력하고 조회하세요.</div>
+        <h3 style="font-size:13px;margin:12px 0 6px">메뉴</h3>
+        <div class="menu-grid" id="pos-menu"></div>
+      </section>
+      <section class="card">
+        <h2>이 팀의 전표</h2>
+        <div id="pos-bill" class="muted">-</div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ============ 정산 · 일마감 ============ -->
+  <div class="pane" id="pane-settle">
+    <section class="card">
+      <h2>일 정산 <small id="settle-title"></small></h2>
+      <div class="kpis" id="settle-kpis"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="purple need-manager" id="btn-close">일 마감 (지배인)</button>
+        <button class="secondary need-manager" id="btn-reopen" hidden>마감 취소 (지배인)</button>
+        <span class="muted" id="close-hint"></span>
+      </div>
+    </section>
+    <div class="grid-2e">
+      <section class="card"><h2>분류별 매출</h2><table class="compact"><tbody id="settle-cat"></tbody></table>
+        <h3 style="font-size:13px;margin:12px 0 6px">부대 매출 영업장별</h3><table class="compact"><tbody id="settle-outlet"></tbody></table></section>
+      <section class="card"><h2>결제 수단별 수납</h2><table class="compact"><tbody id="settle-method"></tbody></table>
+        <p class="muted" id="settle-paytype"></p><p class="muted" id="settle-caddie"></p></section>
+    </div>
+    <div class="grid-2e">
+      <section class="card"><h2>라운드 중 (퇴장 정산 대기)</h2><div class="table-wrap" style="max-height:300px"><table class="compact"><tbody id="settle-playing"></tbody></table></div></section>
+      <section class="card"><h2>미수금</h2><div class="table-wrap" style="max-height:300px"><table class="compact"><tbody id="settle-recv"></tbody></table></div></section>
+    </div>
+  </div>
+
+  <!-- ============ 매출통계 · 티오픈 ============ -->
+  <div class="pane" id="pane-stats">
+    <section class="card">
+      <h2>매출·운영 통계 <small id="stat-range"></small></h2>
+      <div class="row">
+        <label>시작일 <input type="date" id="st-from"></label>
+        <label>종료일 <input type="date" id="st-to"></label>
+        <button id="btn-stats">통계 조회</button>
+        <span class="muted">매출 = 그린피·카트비 + 식음료 + 프로숍·대여 + 위약금(노쇼 그린피의 <span id="penalty-rate"></span>, 기한 지난 취소 <span id="cancel-rule"></span>). 캐디피는 캐디 직접 수령으로 제외.</span>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </section>
+    <div class="grid-2e">
+      <section class="card">
+        <h2>코스(루트)별 / 부별</h2>
+        <table class="compact">
+          <thead><tr><th>구분</th><th class="num">오픈</th><th class="num">판매</th><th>가동률</th><th class="num">노쇼</th><th class="num">매출</th><th class="num">식음료</th><th class="num">예상</th></tr></thead>
+          <tbody id="tb-group"></tbody>
+        </table>
+      </section>
+      <section class="card">
+        <h2>날짜별</h2>
+        <div class="table-wrap" style="max-height:300px">
+          <table class="compact">
+            <thead><tr><th>날짜</th><th class="num">판매/오픈</th><th>가동률</th><th class="num">노쇼</th><th class="num">매출</th><th class="num">예상</th></tr></thead>
+            <tbody id="tb-date"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    <div class="grid-2e">
+      <section class="card">
+        <h2>티타임 오픈 <small id="open-policy"></small></h2>
+        <div class="row">
+          <label>날짜 <input type="date" id="o-date"></label>
+          <label>출발 코스 <select id="o-course"><option value="">4개 코스 전체</option></select></label>
+        </div>
+        <div class="row" id="o-parts"></div>
+        <div class="row"><button id="btn-open">티타임 오픈 생성</button></div>
+        <div id="open-result"></div>
+      </section>
+      <section class="card">
+        <h2>코스·그린피 기준정보</h2>
+        <table class="compact"><thead><tr><th>출발</th><th>18홀 루트</th><th class="num">파</th><th class="num">1인 가감</th></tr></thead><tbody id="tb-course"></tbody></table>
+        <h3 style="font-size:13px;margin:12px 0 6px">시간대별 그린피 (비회원 1인, 연·암 기준 · 공·대는 2만 원 낮음)</h3>
+        <table class="compact"><thead><tr><th>부</th><th>시간</th><th>구분</th><th class="num">주중</th><th class="num">주말</th></tr></thead><tbody id="tb-fee"></tbody></table>
+      </section>
+    </div>
+  </div>
+
+  <!-- ============ 시스템 ============ -->
+  <div class="pane" id="pane-system">
+    <div class="grid-2e">
+      <section class="card">
+        <h2>파이프라인 상태 <small>5초마다 갱신</small> <button class="sm purple" style="margin-left:auto" onclick="openCloud()">☁️ 클라우드 흐름 실시간 보기</button></h2>
+        <div id="sys-box" class="muted">불러오는 중...</div>
+      </section>
+      <section class="card">
+        <h2>배치 수동 실행 <small>EventBridge → Lambda batch_worker와 같은 함수</small></h2>
+        <div class="row">
+          <button class="sm" data-batch="open_tee_times">정기 티타임 오픈 (+14일)</button>
+          <button class="sm info" data-batch="remind_tomorrow">전날 리마인드</button>
+          <button class="sm warn" data-batch="auto_no_show">자동 노쇼</button>
+          <button class="sm secondary" data-batch="release_holds">만료 선점 반환</button>
+          <button class="sm purple" data-batch="all">전체 실행</button>
+        </div>
+        <pre id="batch-result" class="mono" style="white-space:pre-wrap;max-height:220px;overflow:auto;background:#f7f9f8;padding:8px;border-radius:8px">결과가 여기에 표시됩니다.</pre>
+      </section>
+    </div>
+    <section class="card">
+      <h2>알림 기록 <small>고객 문자·운영 알람: SNS → notify_worker Lambda가 받으면 "전달됨" (메일 없음)</small></h2>
+      <div class="row"><button class="secondary" id="btn-noti">새로고침</button></div>
+      <ul class="notice" id="noti"><li class="muted">아직 발송된 알림이 없습니다.</li></ul>
+    </section>
+  </div>
+</main>
+
+<!-- ============ 팀 상세 서랍 ============ -->
+<div class="drawer-bg" id="drawer-bg"></div>
+<aside class="drawer" id="drawer">
+  <div class="dh"><h3 id="dr-title">팀 상세</h3><button class="sm secondary" id="dr-close">닫기 ✕</button></div>
+  <div class="db" id="dr-body"></div>
+</aside>
+
+<!-- ============ 직원 로그인 ============ -->
+<div class="login-bg" id="login">
+  <form class="login-card" id="login-form">
+    <h2>⛳ 직원 로그인</h2>
+    <label>아이디 <input id="lg-id" autocomplete="username" value="front"></label>
+    <label>PIN <input id="lg-pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="4자리"></label>
+    <button type="submit">로그인</button>
+    <p class="muted" id="lg-msg">시연 계정: manager/1111 (지배인) · front/2222 (프런트) · pos/3333 (그늘집)</p>
+  </form>
+</div>
+<!-- ============ 단축키 ============ -->
+<div class="login-bg" id="help">
+  <div class="login-card" style="width:420px">
+    <h2>단축키</h2>
+    <table class="compact">
+      <tr><td><kbd>/</kbd> 또는 <kbd>F2</kbd></td><td>통합 검색 (이름·전화·락커·#예약번호)</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>1</kbd>~<kbd>6</kbd></td><td>탭 이동</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>팀 상세 닫기 · 티 이동 취소 · 검색 닫기</td></tr>
+      <tr><td><kbd>F4</kbd> (팀 상세)</td><td>전원 도착 체크인</td></tr>
+      <tr><td><kbd>F8</kbd> (팀 상세)</td><td>잔액 결제 창 (대표 일괄)</td></tr>
+      <tr><td><kbd>F9</kbd> (팀 상세)</td><td>1/N 분할 결제</td></tr>
+      <tr><td><kbd>Enter</kbd> (결제 창)</td><td>결제 확정</td></tr>
+    </table>
+    <button class="sm secondary" onclick="document.getElementById('help').classList.remove('on')">닫기</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let META = null, CUR = null, CADDIES = [], MOVE = null, SHOW_AUTO = false, PAY = null;
+const BIZ = () => $("biz-date").value;
+const METHODS = () => Object.entries(META.pos.methods);
+const SHEET_LABEL = { AVAILABLE: "빈 티", LOCKED: "선점 중", CONFIRMED: "예약", CHECKED_IN: "내장", COMPLETED: "퇴장", NO_SHOW: "노쇼" };
+const ROLE = () => (AUTH.staff || {}).role;
+const CAN_FRONT = () => ["MANAGER", "FRONT"].includes(ROLE());
+const IS_MANAGER = () => ROLE() === "MANAGER";
+const typeOpts = sel => Object.entries(META.member_types).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
+const memberFee = (base, t) => { const f = (META.member_type_fixed || {})[t]; if (f != null) return f; const r = META.member_type_rates[t] ?? 1; return r === 1 ? base : Math.round(base * r / 1000) * 1000; };
+
+// ---------------- 로그인 · 권한
+function applyRole() {
+  const s = AUTH.staff;
+  document.body.dataset.role = s ? s.role : "";
+  $("who").innerHTML = s ? `${esc(s.name)} <span class="badge">${esc(s.role_label)}</span> <a href="#" id="logout">로그아웃</a>` : "";
+  if (s) $("logout").onclick = e => { e.preventDefault(); AUTH.clear(); location.reload(); };
+}
+function showLogin(msg) {
+  $("login").classList.add("on");
+  if (msg) $("lg-msg").textContent = msg;
+  setTimeout(() => $("lg-pin").focus(), 50);
+}
+async function doLogin(e) {
+  e.preventDefault();
+  try {
+    const r = await api("/api/admin/login", { method: "POST", body: { login_id: $("lg-id").value.trim(), pin: $("lg-pin").value } });
+    AUTH.save(r); applyRole(); $("login").classList.remove("on"); $("lg-pin").value = "";
+    toast(`${r.staff.name}(${r.staff.role_label}) 로그인`, "success");
+    await startApp();
+  } catch (err) { $("lg-msg").textContent = err.message; }
+}
+
+// ---------------- 탭
+// 클라우드 흐름 창: 로그인 정보(sessionStorage)를 이어받도록 window.open으로 엶
+function openCloud() { window.open("cloud.html", "golf-cloud"); }
+document.getElementById("open-cloud").addEventListener("click", e => { e.preventDefault(); openCloud(); });
+const TAB_KEYS = ["sheet", "front", "pos", "settle", "stats", "system"];
+function showTab(name) {
+  const btn = document.querySelector(`#tabs button[data-tab="${name}"]`);
+  if (!btn || getComputedStyle(btn).display === "none") return toast("이 권한으로는 열 수 없는 화면입니다.", "error");
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === `pane-${name}`));
+  ({ sheet: loadSheet, front: () => { loadFront(); loadCaddies(); }, settle: loadSettle, stats: loadStats,
+     system: () => { loadSystem(); loadNotifications(); }, pos: () => $("pos-locker").focus() })[name]();
+}
+function refreshCurrent() {
+  const on = document.querySelector("#tabs button.on");
+  showTab(on ? on.dataset.tab : "sheet");
+}
+
+// ---------------- 기준정보
+async function loadMeta() {
+  META = await api("/api/meta");
+  $("club-name").textContent = META.club.name;
+  document.title = `${META.club.name} 골프장 운영시스템`;
+  $("sheet-part").innerHTML = `<option value="">전체</option>` + META.parts.map(p => `<option value="${p.part_no}">${esc(p.name)}</option>`).join("");
+  $("o-course").innerHTML = `<option value="">4개 코스 전체</option>` + META.courses.map(c => `<option value="${c.id}">${esc(c.route)}</option>`).join("");
+  $("o-parts").innerHTML = META.parts.map(p => `<label style="flex-direction:row;align-items:center;gap:6px;color:var(--text)">
+       <input type="checkbox" value="${p.part_no}" checked> ${esc(p.name)} (${p.first_tee}~${p.last_tee})</label>`).join("");
+  const pol = META.policy;
+  $("open-policy").textContent = `${pol.tee_interval_minutes}분 간격 · 4개 코스 동시 출발 · 1팀 ${pol.team_size}인`;
+  $("penalty-rate").textContent = `${Math.round(pol.no_show_penalty_rate * 100)}%`;
+  const cr = pol.cancel_penalty_rates;
+  $("cancel-rule").textContent = `주중 ${pol.cancel_free_days.WEEKDAY}일·주말 ${pol.cancel_free_days.WEEKEND}일 전까지 무료, 이후 ${Math.round(cr.early * 100)}%·전날 ${Math.round(cr.day_before * 100)}%·당일 ${Math.round(cr.same_day * 100)}%`;
+  $("tb-course").innerHTML = META.courses.map(c => `<tr><td><b>${esc(c.name)}</b> (${esc(c.code)})</td><td>${esc(c.route)} 18홀</td><td class="num">${c.par * 2}</td><td class="num">${c.green_fee_adjust ? (c.green_fee_adjust > 0 ? "+" : "") + won(c.green_fee_adjust) : "기준"}</td></tr>`).join("");
+  const rules = {};
+  META.green_fee_rules.forEach(r => { const k = `${r.part_no}|${r.time_from}|${r.time_to}|${r.label}`; (rules[k] = rules[k] || {})[r.day_type] = r.price_per_player; });
+  $("tb-fee").innerHTML = Object.entries(rules).sort().map(([k, v]) => { const [part, from, to, label] = k.split("|");
+    return `<tr><td>${part}부</td><td>${from}~${to}</td><td>${esc(label)}</td><td class="num">${won(v.WEEKDAY)}</td><td class="num">${won(v.WEEKEND)}</td></tr>`; }).join("")
+    + `<tr><td colspan="5" class="muted">회원 구분: ${Object.entries(META.member_types).map(([k, v]) => (META.member_type_fixed || {})[k] != null ? `${v} ${won(META.member_type_fixed[k])} 정액` : `${v} ${Math.round(META.member_type_rates[k] * 100)}%`).join(" · ")} (비율은 비회원 요금 대비)</td></tr>`;
+  const outlets = Object.entries(META.pos.outlets).filter(([k]) => k !== "FRONT");
+  $("pos-outlet").innerHTML = outlets.map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  renderMenu();
+}
+
+// ---------------- 예약현황판
+async function loadSheet() {
+  try {
+    const s = await api(`/api/admin/tee-sheet?play_date=${BIZ()}`);
+    const c = s.counts;
+    $("sheet-title").textContent = dayLabel(s.play_date);
+    $("sheet-stamp").textContent = `갱신 ${new Date().toTimeString().slice(0, 8)}`;
+    $("biz-closed").innerHTML = s.closed ? `<span class="badge s-COMPLETED">마감 ${esc(s.closed_at.slice(11, 16))}</span>` : `<span class="badge">영업 중</span>`;
+    const cnt = (l, v) => `<div class="counter"><span>${l}</span><b>${v}</b></div>`;
+    $("sheet-counters").innerHTML = cnt("오픈 티", c.slots) + cnt("예약 팀", c.booked) + cnt("예약 인원", c.players) +
+      cnt("내장(라운드 중)", c.checked_in) + cnt("퇴장", c.completed) + cnt("노쇼", c.no_show) + cnt("미정산 팀", c.unsettled) +
+      cnt("판매율", c.slots ? Math.round(c.booked / c.slots * 100) + "%" : "-");
+    const part = $("sheet-part").value;
+    let html = `<thead><tr><th>티오프</th>${s.courses.map(k => `<th>${esc(k.name)} 출발<br><small>${esc(k.route)}</small></th>`).join("")}</tr></thead><tbody>`;
+    let lastPart = null;
+    for (const row of s.rows) {
+      if (part && String(row.part_no) !== part) continue;
+      if (row.part_no !== lastPart) { html += `<tr><td class="part-row" colspan="${s.courses.length + 1}">${esc(row.part_name)}</td></tr>`; lastPart = row.part_no; }
+      html += `<tr><td class="time">${row.tee_off}</td>`;
+      for (const k of s.courses) {
+        const cell = row.cells[k.code];
+        if (!cell) { html += `<td></td>`; continue; }
+        const st = cell.reservation_status || cell.status;
+        const arrived = cell.reservation_status === "CHECKED_IN" && cell.arrived < cell.players ? ` · 도착 ${cell.arrived}/${cell.players}` : "";
+        const body = cell.reservation_id
+          ? `<div class="nm">${esc(cell.booker)} 외 ${cell.players - 1}명 ${cell.balance > 0 ? `<span class="due-flag">미정산</span>` : ""}${cell.joinable ? `<span class="join-flag">조인 ${4 - cell.players}</span>` : ""}</div>
+             <div class="sub">${esc(SHEET_LABEL[st] || st)}${arrived}${cell.cart_no ? ` · 카트 ${cell.cart_no}` : ""}${cell.caddie ? ` · 캐디 ${esc(cell.caddie)}` : ""} · ${esc(cell.members.slice(1).join(", "))}</div>`
+          : `<div class="sub">${cell.is_past ? "마감" : `${esc(cell.fee_label)} ${manwon(cell.price_per_player)}`}</div>`;
+        const target = MOVE && !cell.reservation_id && st === "AVAILABLE" ? "move-target" : "";
+        html += `<td class="cell c-${st} ${cell.is_past ? "past" : ""} ${target}" data-rid="${cell.reservation_id || ""}" data-tid="${cell.tee_time_id}" data-past="${cell.is_past}" data-label="${esc(k.route)} ${row.tee_off}">${body}</td>`;
+      }
+      html += `</tr>`;
+    }
+    $("sheet").innerHTML = html + `</tbody>`;
+    $("sheet").querySelectorAll("td.cell").forEach(td => td.onclick = () => sheetClick(td));
+  } catch (e) { if (e.status !== 401) toast(e.message, "error"); }
+}
+function sheetClick(td) {
+  if (MOVE) {
+    if (td.dataset.rid) return toast("빈 티(예약 없는 칸)를 눌러 주세요.", "error");
+    return doMove(Number(td.dataset.tid), td.dataset.label);
+  }
+  if (td.dataset.rid) return openDetail(td.dataset.rid);
+  if (td.dataset.past === "true") return toast("지난 티타임입니다.");
+  if (!CAN_FRONT()) return toast("전화 예약은 프런트 권한이 필요합니다.", "error");
+  openWalkIn(td.dataset.tid, td.dataset.label);
+}
+
+// ---------------- 티 이동
+function startMove() {
+  MOVE = { rid: CUR.id, label: `#${CUR.id} ${CUR.customer_name} 팀 (${CUR.route} ${CUR.tee_off})` };
+  drawer(false);
+  $("move-banner").innerHTML = `🔀 <b>${esc(MOVE.label)}</b> 을(를) 옮길 <b>빈 티</b>를 현황판에서 누르세요. <button class="sm secondary" id="move-cancel">취소 (Esc)</button>`;
+  $("move-banner").classList.add("on");
+  $("move-cancel").onclick = cancelMove;
+  showTab("sheet");
+}
+function cancelMove() { MOVE = null; $("move-banner").classList.remove("on"); loadSheet(); }
+async function doMove(tid, label) {
+  try {
+    const rid = MOVE.rid;
+    CUR = await api(`/api/admin/reservations/${rid}/move`, { method: "POST", body: { tee_time_id: tid } });
+    toast(`티 이동 완료 → ${CUR.route} ${CUR.tee_off}`, "success");
+    cancelMove(); await openDetail(rid);
+  } catch (e) { toast(e.message, "error"); }
+}
+
+// ---------------- 통합 검색
+let searchTimer = null;
+async function runSearch(openSingle = false) {
+  const q = $("q").value.trim();
+  if (!q) { $("q-result").classList.remove("on"); return; }
+  try {
+    const rows = await api(`/api/admin/search?q=${encodeURIComponent(q)}&play_date=${BIZ()}`);
+    if (openSingle && rows.length === 1) { closeSearch(); return openDetail(rows[0].reservation_id); }
+    $("q-result").innerHTML = rows.length ? rows.map((r, i) => `<a href="#" data-rid="${r.reservation_id}" class="${i === 0 ? "hl" : ""}">
+        <b>#${r.reservation_id}</b> ${esc(r.play_date.slice(5))} ${r.tee_off} ${esc(r.route)} · <b>${esc(r.booker)}</b> 팀 ${badge(r.status)}
+        <br><span class="muted">${esc(r.matched.join(", "))}</span></a>`).join("") : `<div class="muted" style="padding:10px">검색 결과 없음</div>`;
+    $("q-result").classList.add("on");
+    $("q-result").querySelectorAll("a[data-rid]").forEach(a => a.onclick = e => { e.preventDefault(); closeSearch(); openDetail(a.dataset.rid); });
+  } catch (e) { toast(e.message, "error"); }
+}
+function closeSearch() { $("q-result").classList.remove("on"); $("q").blur(); }
+
+// ---------------- 팀 상세 서랍
+function drawer(on) { $("drawer").classList.toggle("on", on); $("drawer-bg").classList.toggle("on", on); if (!on) PAY = null; }
+
+async function openDetail(rid) {
+  try {
+    const [d, cad] = await Promise.all([api(`/api/admin/reservations/${rid}/detail`), api(`/api/admin/caddies?play_date=${BIZ()}`)]);
+    CUR = d; CADDIES = cad; PAY = null;
+    renderDetail();
+    drawer(true);
+  } catch (e) { toast(e.message, "error"); }
+}
+
+const ACTIONS = {
+  LOCKED: [["cancel", "선점 취소", "danger"]],
+  CONFIRMED: [["check-in", "전원 도착 체크인 (F4)", "info"], ["no-show", "노쇼", "warn"], ["cancel", "예약 취소", "danger"]],
+  CHECKED_IN: [["complete", "퇴장(라운드 완료)", "purple"], ["undo-check-in", "내장 취소", "secondary"]],
+};
+const CONFIRM_ACT = { "no-show": "노쇼 처리(위약금 발생)",
+  "undo-check-in": "내장 취소(락커·카트·캐디 반납, 기본 요금 전표 삭제)", "undo-complete": "퇴장 취소(라운드 중으로 되돌림)",
+  "undo-no-show": "노쇼 취소(위약금 전표 취소, 확정 상태로 되돌림)" };
+const payLine = p => p.method === "CARD" ? `승인 ${esc(p.approval_no || "-")} · ${p.installment ? `${p.installment}개월` : "일시불"}`
+  : (p.cash_receipt ? `현금영수증 ${esc(p.cash_receipt)}` : "");
+
+function renderDetail() {
+  const d = CUR, t = d.tee_time, s = d.settlement, front = CAN_FRONT() && !d.day_closed;
+  $("dr-title").textContent = `#${d.id} ${d.play_date} ${d.part_name} ${d.tee_off} · ${d.route} · ${d.customer_name} 팀`;
+  const memberOpts = `<option value="">팀 공동 (1/N)</option>` + d.members.map(m => `<option value="${m.id}">${esc(m.name)}${m.locker_no ? ` (락커 ${m.locker_no})` : ""}</option>`).join("");
+  const outletOpts = Object.entries(META.pos.outlets).filter(([k]) => k !== "FRONT").map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  const rowsById = Object.fromEntries(s.members.map(r => [r.member_id, r]));
+  const lock = d.day_closed ? `<span class="badge s-NO_SHOW">마감된 영업일</span>` : "";
+  const live = ["CONFIRMED", "CHECKED_IN"].includes(d.status);
+  const autoCharges = d.charges.filter(c => c.auto), otherCharges = d.charges.filter(c => !c.auto);
+  const partyBal = s.members.filter(r => !r.is_join).reduce((a, r) => a + r.balance, 0) || s.balance;
+  const unpaidParty = s.members.filter(r => r.balance > 0 && !r.is_join);
+  const chargeRow = c => `<tr class="${c.voided ? "void" : ""} ${c.auto ? "auto" : ""}"><td>${esc(c.member)}</td><td>${esc(c.outlet_label)}</td><td>${esc(c.item)}</td>
+          <td class="num">${c.qty}</td><td class="num money">${won(c.amount)}</td><td class="muted">${esc(c.created_by || (c.auto ? "자동" : ""))}</td>
+          <td>${!c.voided && d.status !== "COMPLETED" && front ? `<button class="sm secondary" data-void-charge="${c.id}">취소</button>` : ""}</td></tr>`;
+  $("dr-body").innerHTML = `
+  <section class="card">
+    <div class="row" style="justify-content:space-between;margin:0">
+      <div>${badge(d.status)} ${lock} ${d.cancel_penalty && d.status === "CONFIRMED" ? `<span class="muted" title="무료 취소 기한 ${d.cancel_penalty.free_until}까지">취소 시 ${d.cancel_penalty.amount ? `위약금 ${won(d.cancel_penalty.amount)}` : "위약금 없음"} ·</span>` : ""} <span class="muted">${esc(t.fee_label)} · 비회원 1인 ${won(t.price_per_player)} · ${d.players}/${d.max_players}명${d.status === "CHECKED_IN" ? ` · 도착 ${d.arrived}/${d.players}` : ""} · ${esc(d.phone || (d.members[0] && d.members[0].phone) || "연락처 없음")}</span></div>
+      <div class="need-front">${(ACTIONS[d.status] || []).map(([a, l, c]) => `<button class="sm ${c}" data-act="${a}">${l}</button>`).join(" ")}
+        ${d.can_move ? `<button class="sm secondary" id="dr-move">티 이동</button>` : ""}
+        ${d.status === "COMPLETED" && !d.day_closed && IS_MANAGER() ? `<button class="sm secondary" data-act="undo-complete" title="퇴장 후 결제를 고치거나 환불할 때">퇴장 취소</button>` : ""}
+        ${d.status === "NO_SHOW" && !d.day_closed && IS_MANAGER() ? `<button class="sm secondary" data-act="undo-no-show" title="잘못 누른 노쇼, 늦게 도착한 팀">노쇼 취소</button>` : ""}</div>
+    </div>
+    <div class="row need-front" style="margin:10px 0 0">
+      <label>캐디 <select id="dr-caddie" style="min-width:170px"><option value="">미배정</option>${CADDIES.map(c => `<option value="${c.id}" ${d.caddie && d.caddie.id === c.id ? "selected" : ""}>${c.no}번 ${esc(c.name)} (오늘 ${c.rounds_today}회${c.on_course ? " · 라운드 중" : ""})</option>`).join("")}</select></label>
+      <label>카트 번호 <input id="dr-cart" type="number" min="1" max="${META.policy.cart_count}" value="${d.cart_no || ""}" style="width:90px"></label>
+      <span class="muted">변경하면 바로 저장 · ${esc(d.caddie_fee_note)}</span>
+    </div>
+  </section>
+
+  <section class="card" id="pay-panel-wrap"></section>
+
+  <section class="card">
+    <h2>팀원 · 개인별 정산 <small>이름·연락처·구분은 고치면 바로 저장 · 도착 버튼 = 개인 체크인(락커 배정)</small></h2>
+    <table class="compact members">
+      <thead><tr><th>#</th><th>이름</th><th>연락처</th><th>구분</th><th>락커/도착</th><th class="num">개인</th><th class="num">공동분</th><th class="num">청구</th><th class="num">결제</th><th class="num">잔액</th><th></th></tr></thead>
+      <tbody>${d.members.map(m => { const r = rowsById[m.id] || {}; return `<tr>
+        <td>${m.seq}${m.is_booker ? " 👑" : ""}${m.is_join ? ` <span class="join-flag">조인</span>` : ""}</td>
+        <td><input class="inl" data-mname="${m.id}" value="${esc(m.name)}" ${CAN_FRONT() ? "" : "disabled"}></td>
+        <td><input class="inl" data-mphone="${m.id}" value="${esc(m.phone || "")}" placeholder="010-" ${CAN_FRONT() ? "" : "disabled"}></td>
+        <td><select class="inl" data-mtype="${m.id}" ${CAN_FRONT() && !d.day_closed ? "" : "disabled"}>${typeOpts(m.member_type)}</select></td>
+        <td class="nowrap">${m.locker_no ? `<b>${m.locker_no}</b> <span class="muted">${esc((m.checked_in_at || "").slice(11, 16))}</span>${d.status === "CHECKED_IN" && front ? ` <button class="sm secondary" data-unarrive="${m.id}" title="도착 취소 (락커 반납)">↩ 취소</button>` : ""}` : (live && front ? `<button class="sm info" data-arrive="${m.id}">도착</button>` : "-")}</td>
+        <td class="num money">${won(r.own)}</td><td class="num money">${won(r.shared)}</td><td class="num money"><b>${won(r.due)}</b></td>
+        <td class="num money">${won((r.paid || 0) + (r.covered_by_team || 0))}${r.paid > r.due ? ` <span class="muted" title="초과분은 팀 잔액에 충당">(+${won(r.paid - r.due)})</span>` : ""}</td>
+        <td class="num money ${r.balance > 0 ? "bal-x" : "bal-0"}">${won(r.balance)}</td>
+        <td class="nowrap">${d.payable && r.balance > 0 && front ? `<button class="sm" data-pay="${m.id}">결제</button>` : (r.balance > 0 ? "" : "✔")}
+          ${r.due > 0 && CAN_FRONT() ? `<button class="sm secondary" data-receipt="${m.id}" title="개인 영수증">🧾</button>` : ""}
+          ${!m.is_booker && live && front ? `<button class="sm secondary" data-remove="${m.id}" title="불참 처리">✕</button>` : ""}</td></tr>`; }).join("")}
+      </tbody>
+      <tfoot><tr><th colspan="7">팀 합계</th><th class="num">${won(s.total)}</th><th class="num">${won(s.paid)}</th><th class="num ${s.balance > 0 ? "bal-x" : "bal-0"}">${won(s.balance)}</th><th></th></tr></tfoot>
+    </table>
+    ${d.can_add_member && front ? `<div class="row add-member" style="margin:10px 0 0">
+      <label>인원 추가 · 조인 (${d.players}/${d.max_players}) <input id="am-name" placeholder="이름" style="width:110px"></label>
+      <label>연락처 <input id="am-phone" placeholder="010-" style="width:130px"></label>
+      <label>구분 <select id="am-type">${typeOpts("GUEST")}</select></label>
+      <label style="flex-direction:row;align-items:center;gap:6px;color:var(--text)"><input type="checkbox" id="am-join"> 조인(다른 일행, 개별 정산)</label>
+      <button class="sm" id="am-add">추가</button></div>` : ""}
+    <div class="row" style="margin:10px 0 0">
+      ${CAN_FRONT() && s.total > 0 ? `<button class="sm secondary" id="dr-receipt">🧾 팀 영수증</button>` : ""}
+      ${d.payable && s.balance > 0 && front ? `<span class="inline" style="margin-left:auto">
+        <button class="sm purple" id="dr-pay-team">대표 일괄 결제 ${won(partyBal)} (F8)</button>
+        <button class="sm info" id="dr-pay-split" ${unpaidParty.length ? "" : "disabled"}>1/N 분할 · 미납 ${unpaidParty.length}명 각 약 ${won(Math.ceil(unpaidParty.reduce((a, r) => a + r.balance, 0) / Math.max(1, unpaidParty.length)))} (F9)</button>
+        <button class="sm secondary" id="dr-pay-own" ${unpaidParty.length > 1 ? "" : "disabled"}>미납자 각자 잔액 일괄</button>
+        ${methodPick("split-method")}</span>` : ""}
+    </div>
+  </section>
+
+  <div class="grid-2e">
+    <section class="card">
+      <h2>매출 전표 <small>${d.pos_open && !d.day_closed ? "라운드 중: 전표 추가 가능" : "전표 추가는 내장(체크인) 후"}</small></h2>
+      ${d.pos_open && !d.day_closed ? `<div class="row">
+        <label>대상 <select id="ch-member">${memberOpts}</select></label>
+        <label>영업장 <select id="ch-outlet">${outletOpts}</select></label>
+        <label>메뉴 <select id="ch-menu"></select></label>
+        <label>수량 <input id="ch-qty" type="number" min="1" value="1" style="width:60px"></label>
+        <button class="sm" id="ch-add">전표 추가</button></div>` : ""}
+      <div class="table-wrap" style="max-height:300px"><table class="compact">
+        <thead><tr><th>대상</th><th>영업장</th><th>품목</th><th class="num">수량</th><th class="num">금액</th><th>입력</th><th></th></tr></thead>
+        <tbody>${autoCharges.length ? `<tr class="fold"><td colspan="7"><a href="#" id="toggle-auto">${SHOW_AUTO ? "▾" : "▸"} 기본 요금 (그린피·카트비 자동 발행) ${autoCharges.filter(c => !c.voided).length}건 · ${won(autoCharges.filter(c => !c.voided).reduce((a, c) => a + c.amount, 0))}</a></td></tr>` : ""}
+          ${SHOW_AUTO ? autoCharges.map(chargeRow).join("") : ""}
+          ${otherCharges.map(chargeRow).join("") || `<tr><td colspan="7" class="muted">부대 매출 없음</td></tr>`}</tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <h2>결제 내역 <small>${IS_MANAGER() ? "결제 취소(환불) 가능" : "결제 취소는 지배인 권한"}</small></h2>
+      <table class="compact">
+        <thead><tr><th>시각</th><th>결제자</th><th>수단</th><th class="num">금액</th><th>승인·영수증</th><th>처리</th><th></th></tr></thead>
+        <tbody>${d.payments.map(p => `<tr class="${p.voided ? "void" : ""}"><td>${esc((p.created_at || "").slice(11, 16))}</td><td>${esc(p.member)}</td><td>${esc(p.method_label)}</td>
+          <td class="num money">${won(p.amount)}</td><td class="muted">${payLine(p)}${p.memo ? ` · ${esc(p.memo)}` : ""}</td><td class="muted">${esc(p.created_by || "")}</td>
+          <td>${!p.voided && d.status !== "COMPLETED" && !d.day_closed && IS_MANAGER() ? `<button class="sm secondary" data-void-pay="${p.id}">취소</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">결제 없음</td></tr>`}</tbody>
+      </table>
+    </section>
+  </div>`;
+  renderPayPanel();
+
+  // 이벤트
+  const body = $("dr-body");
+  body.querySelectorAll("button[data-act]").forEach(b => b.onclick = () => doAction(b.dataset.act));
+  if ($("dr-move")) $("dr-move").onclick = startMove;
+  const assign = payload => mutate(`/api/admin/reservations/${d.id}/assign`, payload, "배정을 저장했습니다.");
+  $("dr-caddie").onchange = () => $("dr-caddie").value && assign({ caddie_id: Number($("dr-caddie").value) });
+  $("dr-cart").onchange = () => $("dr-cart").value && assign({ cart_no: Number($("dr-cart").value) });
+  const saveMember = (id, field, value) => mutate(`/api/admin/reservations/${d.id}/members/${id}`, { [field]: value }, "저장했습니다.", "PUT");
+  body.querySelectorAll("[data-mname]").forEach(i => i.onchange = () => i.value.trim() && saveMember(i.dataset.mname, "name", i.value.trim()));
+  body.querySelectorAll("[data-mphone]").forEach(i => i.onchange = () => saveMember(i.dataset.mphone, "phone", i.value.trim()));
+  body.querySelectorAll("[data-mtype]").forEach(i => i.onchange = () => saveMember(i.dataset.mtype, "member_type", i.value));
+  body.querySelectorAll("button[data-arrive]").forEach(b => b.onclick = () => mutate(`/api/admin/reservations/${d.id}/members/${b.dataset.arrive}/arrive`, null, "도착 처리했습니다 (락커 배정)."));
+  body.querySelectorAll("button[data-unarrive]").forEach(b => b.onclick = () => {
+    const m = d.members.find(x => x.id === Number(b.dataset.unarrive));
+    const last = d.members.filter(x => x.checked_in_at).length === 1;
+    if (confirm(last ? `${m.name}님이 마지막 도착자입니다. 팀 전체를 내장 취소할까요? (락커·카트·캐디 반납)` : `${m.name}님의 도착을 취소할까요? (락커 ${m.locker_no} 반납)`))
+      mutate(`/api/admin/reservations/${d.id}/members/${m.id}/cancel-arrival`, null, last ? "내장 취소했습니다." : "도착 취소했습니다 (락커 반납).");
+  });
+  body.querySelectorAll("button[data-remove]").forEach(b => b.onclick = () => {
+    const m = d.members.find(x => x.id === Number(b.dataset.remove));
+    if (confirm(`${m.name}님을 불참 처리할까요? (그린피·카트비 다시 계산)`)) mutate(`/api/admin/reservations/${d.id}/members/${m.id}`, null, "불참 처리했습니다.", "DELETE");
+  });
+  if ($("am-add")) $("am-add").onclick = () => {
+    const name = $("am-name").value.trim();
+    if (!name) return toast("이름을 입력하세요.", "error");
+    mutate(`/api/admin/reservations/${d.id}/members`, { name, phone: $("am-phone").value.trim() || null, member_type: $("am-type").value, is_join: $("am-join").checked },
+      $("am-join").checked ? "조인 손님을 등록했습니다." : "인원을 추가했습니다.");
+  };
+  body.querySelectorAll("button[data-pay]").forEach(b => b.onclick = () => openPay(Number(b.dataset.pay)));
+  body.querySelectorAll("button[data-receipt]").forEach(b => b.onclick = () => printReceipt(d.id, b.dataset.receipt));
+  if ($("dr-receipt")) $("dr-receipt").onclick = () => printReceipt(d.id);
+  if ($("dr-pay-team")) {
+    $("dr-pay-team").onclick = () => openPay(null);
+    $("dr-pay-split").onclick = () => mutate(`/api/admin/reservations/${d.id}/payments/split`, { method: pickedMethod("split-method") }, "1/N 분할 결제를 받았습니다.");
+    $("dr-pay-own").onclick = () => mutate(`/api/admin/reservations/${d.id}/payments/split`, { method: pickedMethod("split-method"), mode: "own" }, "미납 팀원 각자 잔액을 받았습니다.");
+  }
+  if ($("toggle-auto")) $("toggle-auto").onclick = e => { e.preventDefault(); SHOW_AUTO = !SHOW_AUTO; renderDetail(); };
+  if ($("ch-add")) {
+    const fillMenu = () => { $("ch-menu").innerHTML = META.pos.menu.filter(x => x.outlet === $("ch-outlet").value).map(x => `<option value="${x.code}">${esc(x.name)} ${won(x.price)}</option>`).join(""); };
+    $("ch-outlet").onchange = fillMenu; fillMenu();
+    $("ch-add").onclick = () => mutate(`/api/admin/reservations/${d.id}/charges`, {
+      member_id: $("ch-member").value ? Number($("ch-member").value) : null, menu_code: $("ch-menu").value, qty: Number($("ch-qty").value) || 1 }, "전표를 추가했습니다.");
+  }
+  body.querySelectorAll("button[data-void-charge]").forEach(b => b.onclick = () => mutate(`/api/admin/charges/${b.dataset.voidCharge}/void`, null, "전표를 취소했습니다."));
+  body.querySelectorAll("button[data-void-pay]").forEach(b => b.onclick = () => confirm("이 결제를 취소(환불)할까요? 카드는 단말기에서도 승인 취소하세요.") && mutate(`/api/admin/payments/${b.dataset.voidPay}/void`, null, "결제를 취소했습니다."));
+}
+
+// ---------------- 결제 창 (개인 · 대표 일괄)
+const methodPick = (name, sel = "CARD") => `<span class="seg">${METHODS().map(([k, v]) => `<label><input type="radio" name="${name}" value="${k}" ${k === sel ? "checked" : ""}><span>${v}</span></label>`).join("")}</span>`;
+const pickedMethod = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value || "CARD";
+function openPay(memberId) {
+  const s = CUR.settlement;
+  const row = memberId ? s.members.find(r => r.member_id === memberId) : null;
+  const partyBal = s.members.filter(r => !r.is_join).reduce((a, r) => a + r.balance, 0) || s.balance;
+  PAY = { member_id: memberId, label: row ? `${row.name}${row.locker_no ? ` (락커 ${row.locker_no})` : ""} 개인 결제` : "대표 일괄 결제 (일행 잔액, 조인 손님 제외)",
+          amount: row ? row.balance : partyBal };
+  renderPayPanel();
+  $("pay-amount").focus(); $("pay-amount").select();
+}
+function renderPayPanel() {
+  const wrap = $("pay-panel-wrap");
+  if (!wrap) return;
+  if (!PAY) { wrap.style.display = "none"; wrap.innerHTML = ""; return; }
+  wrap.style.display = "";
+  wrap.className = "card pay-panel";
+  wrap.innerHTML = `<h2>💳 ${esc(PAY.label)} <small>Enter = 결제 확정 · Esc = 닫기</small></h2>
+    <div class="row">
+      <label>금액 <input id="pay-amount" type="number" value="${PAY.amount}" style="width:140px"></label>
+      <label>수단 ${methodPick("pay-method")}</label>
+      <span id="pay-card" class="inline"><label>할부 <select id="pay-inst">${META.pos.installments.map(n => `<option value="${n}">${n ? n + "개월" : "일시불"}</option>`).join("")}</select></label>
+        <label>승인번호 <input id="pay-appr" placeholder="비우면 단말기 승인(모의)" style="width:170px"></label></span>
+      <span id="pay-cash" class="inline" style="display:none"><label>현금영수증 <select id="pay-cr">${Object.entries(META.pos.cash_receipt_types).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+        <label>번호 <input id="pay-cr-no" placeholder="휴대폰·사업자번호" style="width:150px"></label></span>
+      <button id="pay-ok">결제 확정</button><button class="secondary sm" id="pay-cancel">닫기</button>
+    </div>`;
+  const sync = () => { const m = pickedMethod("pay-method"); $("pay-card").style.display = m === "CARD" ? "" : "none"; $("pay-cash").style.display = m === "CARD" ? "none" : ""; };
+  wrap.querySelectorAll('input[name="pay-method"]').forEach(i => i.onchange = sync);
+  $("pay-cancel").onclick = () => { PAY = null; renderPayPanel(); };
+  $("pay-ok").onclick = submitPay;
+  wrap.querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); submitPay(); } });
+}
+async function submitPay() {
+  const method = pickedMethod("pay-method");
+  const body = { member_id: PAY.member_id, method, amount: Number($("pay-amount").value) || null };
+  if (method === "CARD") { body.installment = Number($("pay-inst").value); body.approval_no = $("pay-appr").value.trim() || null; }
+  else { body.cash_receipt_type = $("pay-cr").value; body.cash_receipt_no = $("pay-cr-no").value.trim() || null; }
+  const label = PAY.label;
+  PAY = null;
+  await mutate(`/api/admin/reservations/${CUR.id}/payments`, body, `${label.split(" (")[0]} ${won(body.amount)} 받았습니다.`);
+}
+
+// ---------------- 영수증 출력
+async function printReceipt(rid, memberId) {
+  const w = window.open("", "_blank", "width=420,height=720");
+  if (!w) return toast("팝업이 차단되었습니다. 브라우저에서 팝업을 허용하세요.", "error");
+  try {
+    const r = await api(`/api/admin/reservations/${rid}/receipt${memberId ? `?member_id=${memberId}` : ""}`);
+    const line = c => `<tr><td>${esc(c.item)}${c.qty > 1 ? ` ×${c.qty}` : ""}<br><small>${esc(c.outlet_label)}</small></td><td class="r">${c.amount == null ? "" : won(c.amount)}</td></tr>`;
+    w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>영수증 #${r.reservation_id}</title>
+      <style>body{font-family:"Malgun Gothic",system-ui,sans-serif;width:300px;margin:12px auto;font-size:12px}h1{font-size:16px;text-align:center;margin:4px 0}
+      table{width:100%;border-collapse:collapse}td{padding:3px 0;border-bottom:1px dashed #ccc;vertical-align:top}.r{text-align:right;white-space:nowrap}
+      .t td{font-weight:700;border-bottom:1px solid #000}small{color:#666}.c{text-align:center}@media print{button{display:none}}</style></head><body>
+      <h1>${esc(r.club)}</h1><div class="c">${esc(r.member_id ? "개인 영수증" : "팀 영수증")} · 예약 #${r.reservation_id}</div>
+      <p>${esc(r.play_date)} ${esc(r.part_name)} ${esc(r.tee_off)} · ${esc(r.route)}<br><b>${esc(r.head.name)}</b>${r.head.locker_no ? ` · 락커 ${r.head.locker_no}` : ""}</p>
+      <table>${r.lines.map(line).join("")}${r.shared_lines.map(line).join("")}
+        ${r.head.shared ? `<tr><td>팀 공동 부담분</td><td class="r">${won(r.head.shared)}</td></tr>` : ""}
+        <tr class="t"><td>합계</td><td class="r">${won(r.head.due)}</td></tr>
+        <tr><td><small>공급가액 / 부가세</small></td><td class="r"><small>${won(r.supply)} / ${won(r.vat)}</small></td></tr>
+        ${r.payments.map(p => `<tr><td>${esc(p.method_label)} ${esc((p.created_at || "").slice(11, 16))}<br><small>${p.method === "CARD" ? `승인 ${esc(p.approval_no || "-")} · ${p.installment ? p.installment + "개월" : "일시불"}` : esc(p.cash_receipt || "")}</small></td><td class="r">${won(p.amount)}</td></tr>`).join("")}
+        ${r.head.covered_by_team ? `<tr><td>대표 일괄 결제 충당</td><td class="r">${won(r.head.covered_by_team)}</td></tr>` : ""}
+        <tr class="t"><td>잔액</td><td class="r">${won(r.head.balance)}</td></tr></table>
+      <p><small>${esc(r.caddie_fee_note)}<br>출력 ${esc(r.printed_at.replace("T", " "))}</small></p>
+      <button onclick="print()">인쇄</button></body></html>`);
+    w.document.close();
+    setTimeout(() => w.print(), 300);
+  } catch (e) { w.close(); toast(e.message, "error"); }
+}
+
+async function mutate(path, body, msg, method = "POST") {
+  try {
+    CUR = await api(path, { method, body: body || undefined });
+    toast(msg, "success");
+    renderDetail(); loadSheet();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+async function cancelBody(rid) {
+  // 예약 취소: 무료 취소 기한(주중 3일·주말 4일 전)이 지났으면 위약금 안내, 지배인은 면제 선택 가능
+  const d = CUR && CUR.id === Number(rid) ? CUR : await api(`/api/admin/reservations/${rid}/detail`);
+  const p = d.cancel_penalty;
+  if (!p || !p.amount) return confirm(`예약 #${rid}을(를) 취소할까요?${p ? ` (${p.label})` : ""}`) ? {} : null;
+  if (!confirm(`예약 #${rid}: 무료 취소 기한(${p.free_until}, ${p.day_type} ${p.free_days}일 전)이 지났습니다.\n` +
+    `${p.label} → 위약금 ${won(p.amount)}이 미수금으로 남습니다. 취소할까요?`)) return null;
+  const waive = IS_MANAGER() && confirm("위약금을 면제할까요? (우천·골프장 사정 등)\n[확인] 면제  [취소] 위약금 부과");
+  return { waive_penalty: waive };
+}
+
+async function doAction(act, rid = CUR && CUR.id) {
+  let body;
+  if (act === "cancel") {
+    try { body = await cancelBody(rid); } catch (e) { toast(e.message, "error"); return; }
+    if (!body) return;
+  } else if (CONFIRM_ACT[act] && !confirm(`예약 #${rid}을(를) ${CONFIRM_ACT[act]}할까요?`)) return;
+  try {
+    const r = await api(`/api/admin/reservations/${rid}/${act}`, { method: "POST", body });
+    toast(`예약 #${r.id} → ${STATUS_LABEL[r.status]}${r.penalty ? ` (위약금 ${won(r.penalty)})` : ""}${r.cart_no && act === "check-in" ? ` · 카트 ${r.cart_no}번 배정` : ""}`, "success");
+    if (CUR && CUR.id === Number(rid) && $("drawer").classList.contains("on")) await openDetail(rid);
+    else if (act === "check-in") await openDetail(rid);
+    refreshCurrent();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+// 빈 티: 전화·현장 예약 (연락처, 회원 구분별 요금)
+async function openWalkIn(tid, label) {
+  CUR = null;
+  let tt = null;
+  try { tt = (await api(`/api/tee-times?play_date=${BIZ()}`)).find(x => x.id === Number(tid)); } catch { /* 요금 표시만 생략 */ }
+  const base = tt ? tt.price_per_player : 0;
+  $("dr-title").textContent = `빈 티 ${label || "#" + tid} · 전화/현장 예약 등록`;
+  $("dr-body").innerHTML = `<section class="card">
+    <p class="muted" style="margin-top:0">${tt ? `${esc(tt.route)} ${esc(tt.part_name)} ${tt.tee_off} · ${esc(tt.fee_label)} · 비회원 1인 ${won(base)}` : ""}</p>
+    <table class="compact"><thead><tr><th>#</th><th>이름</th><th>구분</th><th class="num">그린피</th></tr></thead><tbody>
+      ${[0, 1, 2, 3].map(i => `<tr><td>${i + 1}${i === 0 ? " 👑" : ""}</td><td><input class="inl" id="wi-n${i}" placeholder="${i === 0 ? "대표자 (필수)" : "모르면 비움"}"></td>
+        <td><select class="inl" id="wi-t${i}">${typeOpts("GUEST")}</select></td><td class="num" id="wi-f${i}">${won(base)}</td></tr>`).join("")}
+    </tbody></table>
+    <div class="row" style="margin-top:10px"><label>대표 연락처 <input id="wi-phone" placeholder="010-0000-0000"></label>
+      <label>인원 <select id="wi-players"><option>4</option><option>3</option></select></label>
+      <span class="muted" id="wi-sum"></span></div>
+    <button id="wi-save">예약 등록 (Enter)</button>
+    <p class="muted">연락처로 접수합니다 (없으면 확정 문자 생략). 고객 웹 예약과 같은 경로(선점 잠금 → 큐 → 워커 확정)를 탑니다.</p></section>`;
+  const calc = () => {
+    const n = Number($("wi-players").value); let sum = 0;
+    [0, 1, 2, 3].forEach(i => { const f = memberFee(base, $(`wi-t${i}`).value); $(`wi-f${i}`).textContent = i < n ? won(f) : "-"; if (i < n) sum += f; });
+    $("wi-sum").textContent = base ? `그린피 합계 ${won(sum)} + 카트비 ${won(META.policy.cart_fee_per_team)} (캐디피 별도)` : "";
+  };
+  [0, 1, 2, 3].forEach(i => $(`wi-t${i}`).onchange = calc); $("wi-players").onchange = calc; calc();
+  const save = async () => {
+    const n = Number($("wi-players").value);
+    const names = [0, 1, 2, 3].slice(0, n).map(i => $(`wi-n${i}`).value.trim());
+    const body = { tee_time_id: Number(tid), customer_name: names[0], phone: $("wi-phone").value.trim() || null, players: n,
+      companions: names.slice(1).filter(Boolean), member_types: [0, 1, 2, 3].slice(0, n).map(i => $(`wi-t${i}`).value) };
+    if (!body.customer_name) return toast("대표자 이름을 입력하세요.", "error");
+    try {
+      const r = await api("/api/admin/reservations", { method: "POST", body });
+      toast(`예약 #${r.id} 접수 (확정 처리 중)`, "success");
+      await sleep(1200); await openDetail(r.id); loadSheet();
+    } catch (e) { toast(e.message, "error"); }
+  };
+  $("wi-save").onclick = save;
+  $("dr-body").querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") save(); });
+  drawer(true);
+  setTimeout(() => $("wi-n0").focus(), 250);
+}
+
+// ---------------- 프런트
+async function loadFront() {
+  const q = new URLSearchParams({ play_date: BIZ() });
+  if ($("rv-status").value) q.set("status", $("rv-status").value);
+  try {
+    const rows = await api(`/api/admin/reservations?${q}`);
+    $("rv-count").textContent = `${rows.length}건`;
+    $("rv-list").innerHTML = rows.map(r => `<tr>
+      <td>${r.id}</td><td>${esc(r.part_name)}</td><td><b>${r.tee_off}</b></td><td>${esc(r.route)}</td><td>${esc(r.customer_name)}</td>
+      <td class="muted">${esc((r.member_names || []).slice(1).join(", "))}</td><td class="num">${r.players}</td><td>${r.cart_no || "-"}</td><td>${esc(r.caddie_name || "-")}</td><td>${badge(r.status)}</td>
+      <td><button class="sm secondary" data-detail="${r.id}">상세·정산</button> ${(ACTIONS[r.status] || []).filter(([a]) => !a.startsWith("undo")).map(([a, l, c]) => `<button class="sm ${c}" data-act="${a}" data-id="${r.id}">${l}</button>`).join(" ")}</td></tr>`).join("")
+      || `<tr><td colspan="11" class="muted">예약이 없습니다.</td></tr>`;
+    $("rv-list").querySelectorAll("button[data-detail]").forEach(b => b.onclick = () => openDetail(b.dataset.detail));
+    $("rv-list").querySelectorAll("button[data-act]").forEach(b => b.onclick = () => doAction(b.dataset.act, b.dataset.id));
+  } catch (e) { toast(e.message, "error"); }
+}
+
+async function loadCaddies() {
+  try {
+    const rows = await api(`/api/admin/caddies?play_date=${BIZ()}`);
+    $("caddie-list").innerHTML = rows.map(c => `<tr><td>${c.no}</td><td>${esc(c.name)}</td><td class="num">${c.rounds_today}</td>
+      <td>${c.on_course ? `<a href="#" data-detail="${c.on_course.reservation_id}">라운드 중 (${c.on_course.tee_off} 티, #${c.on_course.reservation_id})</a>` : `<span class="muted">대기</span>`}</td></tr>`).join("");
+    $("caddie-list").querySelectorAll("a[data-detail]").forEach(a => a.onclick = e => { e.preventDefault(); openDetail(a.dataset.detail); });
+  } catch (e) { toast(e.message, "error"); }
+}
+
+// ---------------- POS
+let POS_TARGET = null;
+function renderMenu() {
+  const outlet = $("pos-outlet").value;
+  $("pos-menu").innerHTML = META.pos.menu.filter(m => m.outlet === outlet).map(m =>
+    `<button data-menu="${m.code}">${esc(m.name)}<small>${won(m.price)}</small></button>`).join("");
+  $("pos-menu").querySelectorAll("button[data-menu]").forEach(b => b.onclick = () => posAdd(b.dataset.menu));
+}
+async function posFind() {
+  const no = $("pos-locker").value;
+  if (!no) return toast("락커 번호를 입력하세요.", "error");
+  try {
+    POS_TARGET = await api(`/api/admin/lockers/${no}?play_date=${BIZ()}`);
+    $("pos-target").innerHTML = `락커 <b>${POS_TARGET.locker_no}</b> · <b>${esc(POS_TARGET.name)}</b> (예약 #${POS_TARGET.reservation_id}, 대표 ${esc(POS_TARGET.booker)}) ${badge(POS_TARGET.status)}
+      ${POS_TARGET.pos_open ? "" : `<br><span class="bal-x">라운드 중인 팀이 아니어서 전표를 달 수 없습니다.</span>`}`;
+    posBill();
+  } catch (e) { POS_TARGET = null; $("pos-target").textContent = e.message; $("pos-bill").textContent = "-"; }
+}
+async function posAdd(code) {
+  if (!POS_TARGET) return toast("먼저 락커 번호를 조회하세요.", "error");
+  try {
+    await api(`/api/admin/reservations/${POS_TARGET.reservation_id}/charges`, { method: "POST",
+      body: { member_id: $("pos-team").checked ? null : POS_TARGET.member_id, menu_code: code, qty: Number($("pos-qty").value) || 1 } });
+    toast("전표를 달았습니다.", "success");
+    $("pos-qty").value = 1;
+    posBill();
+  } catch (e) { toast(e.message, "error"); }
+}
+async function posBill() {
+  const d = await api(`/api/admin/reservations/${POS_TARGET.reservation_id}/detail`);
+  const fnb = d.charges.filter(c => !["GREEN_FEE", "CART_FEE"].includes(c.category));
+  $("pos-bill").innerHTML = `<table class="compact"><thead><tr><th>대상</th><th>영업장</th><th>품목</th><th class="num">수량</th><th class="num">금액</th></tr></thead><tbody>
+    ${fnb.map(c => `<tr class="${c.voided ? "void" : ""}"><td>${esc(c.member)}</td><td>${esc(c.outlet_label)}</td><td>${esc(c.item)}</td><td class="num">${c.qty}</td><td class="num">${won(c.amount)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">부대 매출 없음</td></tr>`}
+    </tbody></table><p>팀 청구 합계 <b>${won(d.settlement.total)}</b> · 잔액 <b class="${d.settlement.balance > 0 ? "bal-x" : "bal-0"}">${won(d.settlement.balance)}</b>
+    <button class="sm secondary" id="pos-open-detail">팀 정산 열기</button></p>`;
+  $("pos-open-detail").onclick = () => openDetail(d.id);
+}
+
+// ---------------- 정산 · 일마감
+async function loadSettle() {
+  try {
+    const s = await api(`/api/admin/settlement/daily?play_date=${BIZ()}`);
+    $("settle-title").textContent = `${dayLabel(s.play_date)} ${s.closed ? `· 마감 완료 ${s.closed_at.slice(11, 16)}` : "· 영업 중"}`;
+    const kpi = (l, v, sub = "") => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="muted">${sub}</div></div>`;
+    $("settle-kpis").innerHTML = kpi("총 매출", won(s.sales_total), `퇴장 ${s.teams.completed}팀 · 라운드 중 ${s.teams.checked_in}팀 · 노쇼 ${s.teams.no_show}팀${s.teams.late_cancel ? ` · 위약 취소 ${s.teams.late_cancel}팀` : ""}`) +
+      kpi("수납", won(s.collected_total), `내장 인원 ${s.teams.players}명`) +
+      kpi("미수(잔액)", `<span class="${s.outstanding > 0 ? "bal-x" : "bal-0"}">${won(s.outstanding)}</span>`, `라운드 중 ${s.still_playing.length}팀 · 미수 ${s.receivables.length}팀`);
+    $("settle-cat").innerHTML = s.by_category.map(c => `<tr><td>${esc(c.label)}</td><td class="num money">${won(c.amount)}</td></tr>`).join("") + `<tr><th>합계</th><th class="num">${won(s.sales_total)}</th></tr>`;
+    $("settle-outlet").innerHTML = s.by_outlet.map(c => `<tr><td>${esc(c.label)}</td><td class="num money">${won(c.amount)}</td></tr>`).join("") || `<tr><td class="muted">없음</td></tr>`;
+    $("settle-method").innerHTML = s.by_method.map(c => `<tr><td>${esc(c.label)}</td><td class="num money">${won(c.amount)}</td></tr>`).join("") + `<tr><th>합계</th><th class="num">${won(s.collected_total)}</th></tr>`;
+    $("settle-paytype").textContent = `결제 건수: 개인 ${s.payment_types.individual} · 대표 일괄 ${s.payment_types.team} · 1/N 분할 ${s.payment_types.split}`;
+    $("settle-caddie").textContent = `캐디피 ${won(s.caddie_fee_excluded)}은 캐디 직접 수령으로 매출·수납에서 제외`;
+    const list = rows => rows.map(r => `<tr><td>#${r.reservation_id}</td><td>${r.tee_off} ${esc(r.route)}</td><td>${esc(r.booker)}</td><td>${badge(r.status)}</td>
+      <td class="num">${won(r.total)}</td><td class="num bal-x">${won(r.balance)}</td><td><button class="sm secondary" data-detail="${r.reservation_id}">정산</button></td></tr>`).join("");
+    $("settle-playing").innerHTML = list(s.still_playing) || `<tr><td class="muted">없음</td></tr>`;
+    $("settle-recv").innerHTML = list(s.receivables) || `<tr><td class="muted">없음</td></tr>`;
+    document.querySelectorAll("#pane-settle button[data-detail]").forEach(b => b.onclick = () => openDetail(b.dataset.detail));
+    $("btn-close").disabled = !s.closable;
+    $("btn-close").hidden = s.closed;
+    $("btn-reopen").hidden = !s.closed;
+    $("close-hint").textContent = s.closed ? "마감된 영업일은 전표·수납을 변경할 수 없습니다. 고칠 것이 있으면 지배인이 마감 취소 후 다시 마감하세요." :
+      (s.still_playing.length ? `라운드 중인 ${s.still_playing.length}팀을 퇴장 정산해야 마감할 수 있습니다.` : "미수금은 마감 후에도 목록에 남습니다.");
+  } catch (e) { toast(e.message, "error"); }
+}
+async function reopenDay() {
+  if (!confirm(`${BIZ()} 일 마감을 취소할까요? 전표·수납을 고친 뒤 다시 마감하세요.`)) return;
+  try { await api("/api/admin/settlement/reopen", { method: "POST", body: { play_date: BIZ() } }); toast("일 마감을 취소했습니다. 수정 후 다시 마감하세요.", "success"); loadSettle(); loadSheet(); }
+  catch (e) { toast(e.message, "error"); }
+}
+async function closeDay() {
+  if (!confirm(`${BIZ()} 영업일을 마감할까요? 마감 후에는 전표·수납을 변경할 수 없습니다.`)) return;
+  try { await api("/api/admin/settlement/close", { method: "POST", body: { play_date: BIZ() } }); toast("일 마감을 완료했습니다.", "success"); loadSettle(); loadSheet(); }
+  catch (e) { toast(e.message, "error"); }
+}
+
+// ---------------- 통계 · 티오픈
+const occBar = rate => `<div style="display:flex;gap:6px;align-items:center"><div class="bar"><span style="width:${Math.min(100, rate)}%"></span></div>${rate}%</div>`;
+async function loadStats() {
+  const q = new URLSearchParams({ date_from: $("st-from").value, date_to: $("st-to").value });
+  try {
+    const s = await api(`/api/admin/stats?${q}`);
+    const t = s.totals;
+    $("stat-range").textContent = `${s.date_from} ~ ${s.date_to}`;
+    const kpi = (l, v, sub = "") => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="muted">${sub}</div></div>`;
+    $("kpis").innerHTML =
+      kpi("총 매출", manwon(t.revenue), `그린·카트 ${manwon(t.realized_revenue)} · 위약금 ${manwon(t.no_show_penalty)}`) +
+      kpi("부대 매출", manwon(t.fnb_revenue + t.other_revenue), `식음료 ${manwon(t.fnb_revenue)} · 프로숍·대여 ${manwon(t.other_revenue)}`) +
+      kpi("예상 매출 (확정 예약)", manwon(t.expected_revenue), `${t.confirmed}팀 대기`) +
+      kpi("판매 팀 / 오픈 팀", `${t.sold_teams} / ${t.slots}`, `가동률 ${t.occupancy_rate}%`) +
+      kpi("내장 인원", `${t.players.toLocaleString()}명`, `객단가 ${t.players ? won(Math.round((t.revenue - t.no_show_penalty) / t.players)) : "-"}`) +
+      kpi("노쇼 / 취소", `${t.no_show}팀 / ${t.cancelled}건`, `노쇼율 ${t.no_show_rate}%`);
+    const row = (name, b) => `<tr><td>${name}</td><td class="num">${b.slots}</td><td class="num">${b.sold_teams}</td><td>${occBar(b.occupancy_rate)}</td>
+      <td class="num">${b.no_show}</td><td class="num">${manwon(b.revenue)}</td><td class="num">${manwon(b.fnb_revenue)}</td><td class="num">${manwon(b.expected_revenue)}</td></tr>`;
+    $("tb-group").innerHTML = s.by_course.map(b => row(`<b>${esc(b.route)}</b>`, b)).join("") + s.by_part.map(b => row(esc(b.part_name), b)).join("")
+      || `<tr><td colspan="8" class="muted">데이터 없음</td></tr>`;
+    $("tb-date").innerHTML = s.by_date.map(b => `<tr><td>${dayLabel(b.play_date)}</td><td class="num">${b.sold_teams}/${b.slots}</td>
+      <td>${occBar(b.occupancy_rate)}</td><td class="num">${b.no_show}</td><td class="num">${manwon(b.revenue)}</td><td class="num">${manwon(b.expected_revenue)}</td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">데이터 없음</td></tr>`;
+  } catch (e) { toast(e.message, "error"); }
+}
+async function openTeeTimes() {
+  const parts = [...document.querySelectorAll("#o-parts input:checked")].map(i => Number(i.value));
+  const body = { play_date: $("o-date").value, parts };
+  if ($("o-course").value) body.course_id = Number($("o-course").value);
+  if (!body.play_date) return toast("날짜를 선택하세요.", "error");
+  try {
+    const r = await api("/api/admin/tee-times/open", { method: "POST", body });
+    $("open-result").innerHTML = `<div class="summary">${dayLabel(r.play_date)} (${r.day_type === "WEEKEND" ? "주말" : "주중"} 요금)
+      신규 <b>${r.created}</b>팀 오픈, 기존 ${r.skipped_existing}팀 유지<br>
+      ${r.detail.map(d => `${esc(d.course)} ${esc(d.part)}: ${d.first}~${d.last} ${d.created}팀`).join("<br>")}</div>`;
+    toast(`티타임 ${r.created}개를 오픈했습니다.`, "success");
+  } catch (e) { toast(e.message, "error"); }
+}
+
+// ---------------- 시스템
+async function loadSystem() {
+  try {
+    const s = await api("/api/admin/system");
+    const b = s.backends, q = s.queue || {}, c = s.cache || {}, m = s.metrics || {};
+    const qDepth = q.backend === "sqs" ? `대기 ${q.queue ? q.queue.visible : "-"} · 처리 중 ${q.queue ? q.queue.in_flight : "-"}` : `대기 ${q.pending ?? "-"} · 처리 ${q.processed ?? "-"}`;
+    const dlq = typeof q.dlq === "number" ? q.dlq : (q.dlq || 0);
+    $("sys-box").innerHTML = `<table class="compact">
+      <tr><th>잠금</th><td>${esc(b.lock)}</td><th>캐시</th><td>${esc(b.cache)} · 히트율 ${c.hit_rate ?? "-"}% (${c.hits ?? 0}/${(c.hits ?? 0) + (c.misses ?? 0)})</td></tr>
+      <tr><th>큐</th><td>${esc(b.queue)} · ${qDepth}</td><th>DLQ</th><td>${dlq ? `<b style="color:var(--red)">${dlq}건</b>` : "0건"}</td></tr>
+      <tr><th>스토리지</th><td>${esc(b.storage)}</td><th>OCR</th><td>${esc(b.ocr)}</td></tr>
+      <tr><th>알림</th><td>${esc(b.notifier)}</td><th>지표</th><td>${esc(b.metrics)}</td></tr>
+      <tr><th>확정 대기</th><td>${s.locked_reservations}건</td><th>OCR 대기</th><td>${s.scorecards_processing}건</td></tr>
+      <tr><th>처리 서버</th><td colspan="3">${esc((s.served_by || {}).label || "-")} <span class="muted">(5초마다 갱신 · 서버가 2대 이상이면 AZ가 번갈아 표시)</span></td></tr>
+    </table>
+    <p class="muted" style="margin:8px 0 0">API 지표 누계: 예약요청 ${m.BookingRequested || 0} · 잠금충돌 ${m.LockConflict || 0} · 캐시 HIT ${m.TeeTimeCacheHit || 0} / MISS ${m.TeeTimeCacheMiss || 0}</p>
+    ${(q.dlq_messages || []).length ? `<p class="muted">DLQ: ${q.dlq_messages.map(d => `#${d.reservation_id} ${esc(d.error || "")}`).join("<br>")}</p>` : ""}`;
+  } catch (e) { $("sys-box").textContent = e.message; }
+}
+async function runBatch(task) {
+  $("batch-result").textContent = `${task} 실행 중...`;
+  try {
+    const r = await api(`/api/admin/batch/${task}`, { method: "POST" });
+    $("batch-result").textContent = JSON.stringify(r, null, 2);
+    toast(`배치 ${task} 완료`, "success");
+    setTimeout(loadNotifications, 800);
+  } catch (e) { $("batch-result").textContent = e.message; toast(e.message, "error"); }
+}
+async function loadNotifications() {
+  try {
+    const rows = await api("/api/admin/notifications?limit=30");
+    const state = n => n.delivered_at
+      ? `<span class="badge" style="background:#e6f4ea;color:#1e7e34">전달됨 ${esc(n.delivered_at.slice(11))} · ${esc(n.delivered_by || "")}</span>`
+      : `<span class="badge" style="background:#fff4e5;color:#b25e00">전달 대기</span>`;
+    $("noti").innerHTML = rows.length ? rows.map(n => `<li><b>${esc(n.subject)}</b> <span class="badge">${esc(n.channel)}</span> <span class="badge">${esc(n.source)}</span> ${state(n)}
+        <span class="muted">${esc(n.sent_at)} → ${esc(n.to)}</span><br>${esc(n.message)}</li>`).join("") : `<li class="muted">아직 발송된 알림이 없습니다.</li>`;
+  } catch (e) { toast(e.message, "error"); }
+}
+
+let STARTED = false;
+async function startApp() {
+  try {
+    await api("/api/admin/me");
+    if (!META) await loadMeta();
+    showTab(ROLE() === "POS" ? "pos" : "sheet");
+    STARTED = true;
+  } catch (e) { if (e.status !== 401) toast(`서버 연결 실패: ${e.message}`, "error"); }
+}
+
+function onKey(e) {
+  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+  if (e.key === "Escape") {
+    if ($("help").classList.contains("on")) return $("help").classList.remove("on");
+    if ($("q-result").classList.contains("on")) return closeSearch();
+    if (PAY) { PAY = null; return renderPayPanel(); }
+    if ($("drawer").classList.contains("on")) return drawer(false);
+    if (MOVE) return cancelMove();
+  }
+  if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); return showTab(TAB_KEYS[Number(e.key) - 1]); }
+  if (e.key === "F2" || (e.key === "/" && !typing)) { e.preventDefault(); $("q").focus(); $("q").select(); return; }
+  if (e.key === "?" && !typing) return $("help").classList.add("on");
+  if ($("drawer").classList.contains("on") && CUR) {
+    const click = id => { const b = $(id) || document.querySelector(id); if (b && !b.disabled) { e.preventDefault(); b.click(); } };
+    if (e.key === "F4") click('#dr-body button[data-act="check-in"]');
+    if (e.key === "F8") click("dr-pay-team");
+    if (e.key === "F9") click("dr-pay-split");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  $("biz-date").value = localDate(0);
+  $("st-from").value = localDate(-7);
+  $("st-to").value = localDate(7);
+  $("o-date").value = localDate(8);
+  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  $("biz-date").onchange = refreshCurrent;
+  $("btn-today").onclick = () => { $("biz-date").value = localDate(0); refreshCurrent(); };
+  $("btn-sheet").onclick = loadSheet;
+  $("sheet-part").onchange = loadSheet;
+  $("btn-rv").onclick = loadFront;
+  $("rv-status").onchange = loadFront;
+  $("btn-pos-find").onclick = posFind;
+  $("pos-locker").onkeydown = e => { if (e.key === "Enter") posFind(); };
+  $("pos-outlet").onchange = renderMenu;
+  $("btn-close").onclick = closeDay;
+  $("btn-reopen").onclick = reopenDay;
+  $("btn-stats").onclick = loadStats;
+  $("btn-open").onclick = openTeeTimes;
+  $("btn-noti").onclick = loadNotifications;
+  document.querySelectorAll("button[data-batch]").forEach(b => b.onclick = () => runBatch(b.dataset.batch));
+  $("dr-close").onclick = () => drawer(false);
+  $("drawer-bg").onclick = () => drawer(false);
+  $("login-form").onsubmit = doLogin;
+  $("q").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(false), 250); };
+  $("q").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(searchTimer); runSearch(true); } };
+  document.addEventListener("click", e => { if (!e.target.closest(".search-box")) $("q-result").classList.remove("on"); });
+  document.addEventListener("keydown", onKey);
+  AUTH.onExpired = msg => { AUTH.clear(); applyRole(); showLogin(msg); };
+  applyRole();
+  if (AUTH.token) await startApp(); else showLogin();
+  setInterval(() => { if (STARTED && $("pane-system").classList.contains("on")) loadSystem(); }, 5000);
+  setInterval(() => {   // 예약현황판 자동 갱신 (서랍·검색·티 이동 중에는 멈춤)
+    if (STARTED && $("sheet-auto").checked && $("pane-sheet").classList.contains("on") && !$("drawer").classList.contains("on")
+        && !$("q-result").classList.contains("on") && document.visibilityState === "visible") loadSheet();
+  }, 20000);
+});
+</script>
+</body>
+</html>
