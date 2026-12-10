@@ -12,7 +12,11 @@
 
   function show(i) {
     cur = Math.max(0, Math.min(slides.length - 1, i));
-    slides.forEach(function (el, k) { el.classList.toggle('active', k === cur); });
+    slides.forEach(function (el, k) {
+      el.classList.toggle('active', k === cur);
+      el.classList.toggle('past', k < cur);
+    });
+    countUp(slides[cur]);
     slides.forEach(function (el, k) {
       if (k !== cur) el.querySelectorAll('video').forEach(function (v) { v.pause(); });
     });
@@ -22,6 +26,40 @@
     notes.textContent = n ? n.textContent : '(메모 없음)';
     if (location.hash !== '#' + (cur + 1)) history.replaceState(null, '', '#' + (cur + 1));
     overview.querySelectorAll('button').forEach(function (b, k) { b.classList.toggle('cur', k === cur); });
+  }
+
+  // Staggered entrance order per slide.
+  var SEL = '.cover-body > *, h2, .pain li, .goal, .shots figure, .arch, .caption, .pipe, .flow span,' +
+    ' .video-wrap, .scenes li, .cols > figure, .stack figure, .svc .g, .svc p, .kpis div, ul.plain li, .sum p,' +
+    ' .cols > div > h3, .qa p, .grid4 figure';
+  slides.forEach(function (sl) {
+    var t = 0.15;
+    sl.querySelectorAll(SEL).forEach(function (el) {
+      if (el.classList.contains('a')) return;
+      el.classList.add('a');
+      var step = el.matches('.flow span') ? 0.12 : el.matches('.svc p') ? 0.05 : 0.11;
+      el.style.setProperty('--d', t.toFixed(2) + 's');
+      t += step;
+    });
+  });
+
+  // KPI numbers count up when their slide appears.
+  function countUp(sl) {
+    sl.querySelectorAll('.kpis b').forEach(function (b) {
+      if (!b.dataset.final) b.dataset.final = b.textContent;
+      var f = b.dataset.final, m = f.match(/[0-9]+(\.[0-9]+)?/);
+      if (!m) return;
+      var target = parseFloat(m[0]), dec = (m[1] || '').length - 1, t0 = null;
+      dec = dec > 0 ? dec : 0;
+      function tick(ts) {
+        if (!t0) t0 = ts;
+        var p = Math.min(1, (ts - t0) / 1100), e = 1 - Math.pow(1 - p, 3);
+        b.textContent = f.replace(m[0], (target * e).toFixed(dec));
+        if (p < 1) requestAnimationFrame(tick);
+      }
+      b.textContent = f.replace(m[0], (0).toFixed(dec));
+      setTimeout(function () { requestAnimationFrame(tick); }, 400);
+    });
   }
 
   // Missing images -> dashed placeholder showing the file name to drop in.

@@ -249,6 +249,16 @@ for title, items in [('부록 · 직원 운영시스템과 고객 예약 화면'
     for i, (p, cap, lab) in enumerate(items):
         figure(s, p, 80 + (i % 2) * 730, 150 + (i // 2) * 350, 710, 330, cap, lab, crop_top=lab is None, aws=lab is not None)
 
+# smooth fade transition on every slide
+from lxml import etree
+from pptx.oxml.ns import qn
+for sl in prs.slides:
+    tr = etree.SubElement(sl._element, qn('p:transition')); tr.set('spd', 'slow')
+    etree.SubElement(tr, qn('p:fade'))
+    clr = sl._element.find(qn('p:clrMapOvr'))
+    if clr is not None:
+        clr.addnext(tr)
+
 out = os.path.join(ROOT, 'slides.pptx')
 prs.save(out)
 print('saved', out, len(prs.slides), 'slides')

@@ -8,8 +8,29 @@ html,body{height:100%;background:#0c1613;overflow:hidden;
   font-family:Pretendard,"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;color:var(--ink);word-break:keep-all}
 #viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
 #deck{width:1600px;height:900px;position:relative;transform-origin:center center}
-.slide{position:absolute;inset:0;background:var(--bg);padding:64px 80px 56px;display:none;flex-direction:column;overflow:hidden}
-.slide.active{display:flex}
+.slide{position:absolute;inset:0;background:var(--bg);padding:64px 80px 56px;display:flex;flex-direction:column;overflow:hidden;
+  opacity:0;visibility:hidden;transform:translateX(70px) scale(.985);
+  transition:opacity .55s ease,transform .75s cubic-bezier(.2,.75,.2,1),visibility 0s linear .75s}
+.slide.past{transform:translateX(-70px) scale(.985)}
+.slide.active{opacity:1;visibility:visible;transform:none;transition:opacity .55s ease,transform .75s cubic-bezier(.2,.75,.2,1),visibility 0s}
+
+/* staggered entrance: JS adds .a and --d to key elements */
+.a{opacity:0;transform:translateY(26px);transition:opacity .35s ease,transform .35s ease}
+.slide.active .a{opacity:1;transform:none;transition:opacity .7s ease var(--d,0s),transform .8s cubic-bezier(.2,.75,.2,1) var(--d,0s)}
+.flow span.a{transform:translateX(-14px) scale(.9)}
+.slide.active .flow span.a{transform:none}
+.kpis div.a{transform:translateY(30px) scale(.95)}
+.slide.active .arch img{animation:kb 14s ease-out .3s both}
+@keyframes kb{from{transform:scale(1)}to{transform:scale(1.045)}}
+.slide.active figure.tall img{animation:pan 16s ease-in-out .8s both}
+@keyframes pan{from{object-position:top}to{object-position:50% 35%}}
+.cover-band{transition:transform 1.1s cubic-bezier(.2,.75,.2,1) .1s;transform:translateX(100%)}
+.cover.active .cover-band{transform:none}
+.cover.active .cover-band::before{animation:wave 2.6s ease-in-out 1.2s infinite}
+@keyframes wave{0%,100%{transform:skewY(0) scaleX(1)}50%{transform:skewY(-6deg) scaleX(.9)}}
+.cover-band::before{transform-origin:left center}
+#progress i{transition:width .6s cubic-bezier(.2,.75,.2,1)}
+@media (prefers-reduced-motion:reduce){.slide,.a,.cover-band{transition:none!important}.slide.active .arch img,.slide.active figure.tall img{animation:none}}
 .slide::after{content:"";position:absolute;left:80px;top:40px;width:56px;height:6px;border-radius:3px;background:var(--amber)}
 .slide.cover::after{display:none}
 h2{font-size:52px;font-weight:800;letter-spacing:-1px;margin:8px 0 32px;color:var(--green)}
@@ -130,7 +151,8 @@ body:hover #hud{opacity:1}
   html,body{background:#fff;overflow:visible;height:auto}
   #viewport{position:static;display:block}
   #deck{transform:none!important;width:auto;height:auto}
-  .slide{display:flex!important;position:relative;width:1600px;height:900px;page-break-after:always}
+  .slide{display:flex!important;position:relative;width:1600px;height:900px;page-break-after:always;opacity:1!important;visibility:visible!important;transform:none!important}
+  .a{opacity:1!important;transform:none!important}.cover-band{transform:none!important}
   #hud,#progress,#notes-pane,#overview{display:none!important}
   @page{size:1600px 900px;margin:0}
 }
