@@ -42,6 +42,8 @@ golf-booking/
 │   ├── auth.py                 # 직원 로그인(HMAC 토큰)·권한(지배인/프런트/그늘집) (API 전용)
 │   ├── passwords.py            # 직원 PIN 해시 (PBKDF2)
 │   ├── phone.py                # 고객 휴대폰 번호 정규화·가리기 (고객 식별)
+│   ├── customers.py            # 고객 예약 비밀번호·로그인 토큰·5회 잠금, 1인 예약 한도 (API 전용)
+│   ├── waitlist.py             # 대기 예약: 취소 시 1순위 우선권(30분) + 문자, 만료 시 다음 순번 (API·Lambda 공용)
 │   ├── instance.py             # 처리 서버 식별 (EC2 메타데이터: 인스턴스 ID·AZ → X-Served-By 헤더)
 │   ├── seed.py                 # 기준정보 + 15일치 더미 운영 데이터
 │   └── adapters/               # 로컬 구현 ↔ AWS 구현 (환경 변수로 선택)
@@ -62,13 +64,13 @@ golf-booking/
 │   └── requirements.txt        # Lambda 패키지용 (SQLAlchemy, PyMySQL, cryptography, redis)
 ├── frontend/
 │   ├── index.html              # 운영시스템(메인): 예약현황판·프런트·POS·정산/마감·통계·시스템 탭
-│   ├── booking.html            # 고객 예약 웹: 조회(캐시 표시)·예약(파이프라인 진행)·내 예약·스코어카드(S3 직접 업로드)
+│   ├── booking.html            # 고객 예약 웹: 조회(캐시 표시)·예약(파이프라인 진행)·로그인·내 예약·대기 예약·스코어카드(S3 직접 업로드)
 │   ├── pos.html                # 태블릿 POS (그늘집·식당): 락커 키패드 + 큰 메뉴 버튼
 │   ├── cloud.html              # 클라우드 흐름 (시연용): 요청이 거치는 AWS 서비스 단계를 1초마다 실시간 표시
 │   ├── admin.html              # 운영시스템(index.html)으로 이동
 │   └── assets/ (config.js, app.js, style.css, sample_scorecard.png)
 ├── tests/
-│   ├── smoke_test.py           # API 통합 검사 58개 (로컬·AWS 공용, 시연 직원 계정으로 로그인)
+│   ├── smoke_test.py           # API 통합 검사 66개 (로컬·AWS 공용, 시연 직원 계정으로 로그인)
 │   ├── test_ocr_parser.py      # Rekognition 응답 파서 단위 테스트
 │   ├── aws_local_e2e.py        # 모의 AWS(moto)+Redis+MySQL에서 Lambda까지 통합 검증 (개발자용)
 │   ├── multi_server_e2e.py     # 서버 2대 + ALB 흉내 프록시: 토큰 공유·분산·장애 조치 검증 (개발자용)
@@ -78,7 +80,8 @@ golf-booking/
 │   ├── ec2/ (user-data.sh, golf-api.service, redeploy.sh, setup_nat_redis.sh, golf-api.phase3.env.example)
 │   ├── scripts/ (deploy_backend.sh, deploy_frontend.sh, build_lambda.sh)
 │   └── aws/ (phase3_resources.sh, sns_to_lambda.sh, nat_instance_setup.sh, demo_up.sh, demo_down.sh, demo_common.sh, demo.env.example,
-│             cloudwatch_setup.sh, lambda-env.example.json, s3-*.json, rds-secret-example.json)
+│             cloudwatch_setup.sh, lambda-env.example.json, s3-*.json, rds-secret-example.json,
+│             mini_deploy.py · mini_teardown.py (Learner Lab 최소 구성), preflight.py (발표 전 점검, 읽기 전용))
 └── docs/
     ├── RUN_GUIDE.md                  # 내 PC에서 실행하는 방법 (설치, 실행, 화면 사용법, 문제 해결)
     ├── AWS_SETUP_STEP_BY_STEP.md     # AWS 연동 전체를 한 가지 순서로 (처음 배포는 이것만)
@@ -176,15 +179,15 @@ uvicorn app.main:app --reload
 - 클라우드 흐름 (시연용): http://127.0.0.1:8000/cloud.html  (`front` / `2222`, 발표 대본 `docs/DEMO_10MIN_LIVE.md`)
 - 고객 예약 웹: http://127.0.0.1:8000/booking.html  (`admin.html`은 운영시스템으로 이동)
 - API 문서(Swagger): http://127.0.0.1:8000/docs
-- 자동 검증 (서버 켜 둔 채 새 터미널): `python tests/smoke_test.py` (58개), `python load_test.py` (동시 예약 시연)
-- 시연용 고객 휴대폰: `010-1234-5678` (더미 예약이 들어 있음). 고객은 이메일 없이 이름·휴대폰 번호로 예약하고, 알림은 문자 형식으로 기록됩니다
+- 자동 검증 (서버 켜 둔 채 새 터미널): `python tests/smoke_test.py` (66개), `python load_test.py` (동시 예약 시연)
+- 시연용 고객: `010-1234-5678` / 예약 비밀번호 `1234` (더미 예약이 들어 있음). 고객은 이메일 없이 이름·휴대폰 번호 + 숫자 4자리 비밀번호로 예약·조회하고(5번 틀리면 10분 잠금), 알림은 문자 형식으로 기록됩니다. 1인 한도(같은 날 1팀·주말 월 2팀·남은 예약 4팀), 대기 예약(취소 시 1순위에게 30분 우선권)
 - 더미 데이터는 실행한 날 기준 -7일 ~ +7일. 며칠 뒤 시연하면 `python init_db.py --reset`으로 다시 만드세요.
 
 ## 브라우저 검증 체크리스트 (Phase 1)
 
 1. **티타임 조회**: 고객 예약 웹에서 내일 날짜 조회 → 1·2·3부 × 4개 루트(연→암, 암→연, 공→대, 대→공) 그리드, 7분 간격(06:00, 06:07…), 부·시간대별 그린피 차이가 보이고, 주말 날짜를 고르면 요금이 올라간다.
-2. **예약 → 비동기 확정 (LOCKED → CONFIRMED)**: 티타임 선택 → 이름·휴대폰 번호 입력 → [예약 신청] 시 선점·LOCKED·큐 전송·워커 확정·알림 5단계가 차례로 ✅가 되고, 운영시스템 시스템 탭 알림 기록에 확정 문자가 "전달됨"으로 찍힌다. 터미널에서 `python load_test.py`를 실행하면 10건 중 1건만 성공한다.
-3. **내 예약 / 취소 / 스코어카드**: `010-1234-5678`로 내 예약 조회 → 미래 예약 [취소] → 해당 티타임이 다시 "예약 가능"이 된다. 스코어카드 이미지 업로드 시 18홀 스코어표와 총타수가 표시된다.
+2. **예약 → 비동기 확정 (LOCKED → CONFIRMED)**: 티타임 선택 → 이름·휴대폰 번호·예약 비밀번호 입력 → [예약 신청] 시 선점·LOCKED·큐 전송·워커 확정·알림 5단계가 차례로 ✅가 되고, 운영시스템 시스템 탭 알림 기록에 확정 문자가 "전달됨"으로 찍힌다. 터미널에서 `python load_test.py`를 실행하면 10건 중 1건만 성공한다.
+3. **내 예약 / 취소 / 스코어카드**: `010-1234-5678` / `1234`로 로그인해 내 예약 조회 → 미래 예약 [취소] → 해당 티타임이 다시 "예약 가능"이 된다. 스코어카드 이미지 업로드 시 18홀 스코어표와 총타수가 표시된다.
 4. **프런트·POS·정산**: `front/2222`로 로그인 → 빈 칸 클릭해 전화 예약(대표 정회원) → 팀 상세에서 대표만 [도착] (락커 1개, 팀 내장) → 나머지 [도착] → `/` 검색에 락커 번호 입력해 팀 찾기 → `pos.html`(pos/3333)에서 락커 번호 + 메뉴 → 팀 상세에서 1명 개인 결제(카드 3개월) → [1/N 분할] 시 **이미 낸 사람은 빠지고** 미납자끼리 나눔 → 🧾 개인 영수증 → [퇴장]. 잔액이 있을 때 [퇴장]은 거부된다.
    현장 변경: 3인 팀에 [조인] 손님 추가 → 카트비 1/4로 재계산, 대표 일괄 결제에서 조인 손님 제외. [티 이동] → 빈 칸 클릭 → 원래 티는 다시 빈 티.
 5. **일 마감·티타임 오픈**: 정산·일마감 탭에서 분류·결제수단별 합계와 미수금 확인, 라운드 중 팀이 없는 날짜는 [일 마감] 후 전표 추가가 막힌다. 매출통계·티오픈 탭에서 더미 범위 밖 날짜로 [티타임 오픈 생성] → 196팀, 다시 누르면 0팀(중복 방지).

@@ -10,7 +10,7 @@
 - [ ] Lambda 테스트 1회로 EC2 경유(NAT) 인터넷 확인: booking_worker 로그에 `Task timed out` 없음
 - [ ] 리허설이 끝나면 `bash deploy/aws/demo_down.sh` (발표 전날 밤에도 꺼 둠)
 - [ ] SNS 구독 2건(golf-notifications, golf-alerts → Lambda `golf-notify-worker`) 확인: `bash deploy/aws/sns_to_lambda.sh` 결과가 "이미 구독됨"
-- [ ] `python tests/smoke_test.py https://<CF> --image docs/sample_scorecard.png` 58개 통과
+- [ ] `python tests/smoke_test.py https://<CF> --image docs/sample_scorecard.png` 66개 통과
 - [ ] 전체 시연을 한 번 녹화해 **백업 영상** 확보 (실시간 장애 시 영상으로 전환)
 
 ### 30분 전
@@ -21,7 +21,7 @@
 
 | 탭 | 화면 |
 |---|---|
-| 1 | 고객 예약 화면 `https://<CF>/booking.html` (휴대폰 칸에 `010-1234-5678` 입력해 둠) |
+| 1 | 고객 예약 화면 `https://<CF>/booking.html` ("내 예약 · 대기"에서 시연 고객 `010-1234-5678` / `1234`로 로그인해 둠) |
 | 2 | 운영시스템(메인) `https://<CF>/` → `front` / `2222` 로그인 → 예약현황판 탭, 영업일자 = 오늘 |
 | 2-1 | (선택) 태블릿 POS `https://<CF>/pos.html` → `pos` / `3333` 로그인 (휴대폰·태블릿으로 열면 더 실감남) |
 | 3 | 터미널: `python load_test.py https://<CF>` 입력만 해 둠 |

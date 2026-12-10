@@ -179,3 +179,48 @@ table.members select.inl { padding: 3px 4px; font-size: 12px; }
 .drawer td:nth-last-child(2).muted { white-space: nowrap; }
 table.members td:first-child { white-space: nowrap; }
 .drawer button.sm { white-space: nowrap; }
+.slot.wait { background: #fff8ec; border-style: dashed; opacity: .9; }
+.slot.wait .w { font-size: 11px; color: var(--orange); font-weight: 600; }
+.login-box { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.who { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 10px; background: var(--green-l); border-radius: 8px; }
+.badge.w-WAITING { background: #fff3e0; color: #b45309; }
+.badge.w-OFFERED { background: #dcfce7; color: #166534; }
+.badge.w-BOOKED { background: #e0e7ff; color: #3730a3; }
+.badge.w-EXPIRED, .badge.w-CANCELLED { background: #f1f1f1; color: #777; }
+.wait-flag { display: inline-block; font-size: 10px; background: #fff4d6; color: #8a5a00; border: 1px dashed #e0b44c; border-radius: 8px; padding: 0 5px; margin-left: 3px; font-weight: 600; }
+a.btn-link { display: inline-block; font-size: 12px; padding: 3px 9px; margin-left: 4px; border: 1px solid var(--line, #cfd8dc); border-radius: 6px; text-decoration: none; }
+section.card h2:has(#policy-text) { flex-wrap: wrap; }
+#policy-text { order: 3; flex-basis: 100%; }
+section.card h2 { white-space: nowrap; }
+section.card h2 small { white-space: normal; }
+
+/* ===== Mobile (phone) layout: staff ERP, POS, customer ===== */
+@media (max-width: 760px) {
+  header, .erp header { flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; }
+  header h1, .erp header h1 { font-size: 16px; white-space: nowrap; }
+  header nav { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  header nav a { margin-left: 0; white-space: nowrap; font-size: 13px; }
+  .search-box { order: 3; flex: 1 1 100%; max-width: none; }
+  .erp header .biz { flex: 1 1 100%; flex-wrap: wrap; gap: 6px 10px; }
+  .erp header .biz label { white-space: nowrap; }
+  .erp header .biz button, .who { white-space: nowrap; }
+  .tabs { padding: 0 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: 0 0 auto; white-space: nowrap; padding: 10px 12px; }
+  .tabs button kbd, .tabs .keys { display: none; }
+  main { padding: 10px; gap: 12px; }
+  .card { padding: 14px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .card h2 { flex-wrap: wrap; }
+  .sheet { min-width: 640px; }
+  .sheet th { top: 0; }
+  .login-card { width: calc(100vw - 32px); max-width: 360px; box-sizing: border-box; }
+  .drawer { width: 100%; }
+  .row label { flex: 1 1 140px; }
+  #toast-box { left: 12px; right: 12px; bottom: 12px; }
+  input, select, textarea { font-size: 16px; }
+  .card table:has(thead) { min-width: 560px; }
+  .card th { white-space: nowrap; }
+  .table-wrap { overflow-x: auto; }
+  header .who { background: rgba(255,255,255,.12); color: #fff; padding: 4px 8px; }
+  header .who a { color: #e6f3ea; }
+}

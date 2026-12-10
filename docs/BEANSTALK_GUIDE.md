@@ -131,7 +131,7 @@ Beanstalk가 만든 ALB·대상 그룹·Auto Scaling 그룹을 찾아 대시보�
 - [ ] Beanstalk 콘솔: 환경 상태 **Ok(녹색)**, 인스턴스 2대가 **서로 다른 AZ**
 - [ ] `https://<CF>/api/health`: `db_connected: true`, adapters가 s3·dynamodb·redis·sqs·rekognition·sns·cloudwatch
 - [ ] 여러 번 새로 고침 시 `served_by` 두 가지 (AZ a, b)
-- [ ] `python tests/smoke_test.py https://<CF> --image docs/sample_scorecard.png` → 58개 통과
+- [ ] `python tests/smoke_test.py https://<CF> --image docs/sample_scorecard.png` → 66개 통과
 - [ ] `python load_test.py https://<CF>` → 성공 1건, 마지막 줄 "처리 서버 분포"에 서버 2대
 - [ ] 운영시스템 `manager/1111` 로그인 후 여러 화면을 오가도 로그아웃되지 않음 (서버가 바뀌어도 토큰 유효)
 - [ ] 운영시스템 시스템 탭 알림 기록: 예약 확정 문자가 **"전달됨 · notify_worker"** (SNS → Lambda 경로)
@@ -177,7 +177,7 @@ Beanstalk가 만든 ALB·대상 그룹·Auto Scaling 그룹을 찾아 대시보�
 
 ## 12. 역할 분담
 
-- **이미 준비됨**: 코드, 배포 스크립트, 다이어그램(PNG·SVG), 이 가이드, 시연 대본(`PHASE4_DEMO_PACKAGE.md`), 모의 AWS 검증 (서버 2대 13/13, 스모크 58/58)
+- **이미 준비됨**: 코드, 배포 스크립트, 다이어그램(PNG·SVG), 이 가이드, 시연 대본(`PHASE4_DEMO_PACKAGE.md`), 모의 AWS 검증 (서버 2대 13/13, 스모크 66/66)
 - **직접 할 일**: Learner Lab에서 1~7절 실행 → 8절 체크 → 시연 영상 녹화(9절 포함) → 발표 자료에 다이어그램 삽입
 
 ## 부록: 로컬에서 서버 2대 검증 (개발자용)
@@ -186,4 +186,4 @@ Beanstalk가 만든 ALB·대상 그룹·Auto Scaling 그룹을 찾아 대시보�
 # moto_server -p 5055, redis-server, MySQL/MariaDB 가 떠 있는 상태에서
 python tests/multi_server_e2e.py --mysql-user admin --mysql-password '...'
 ```
-initdb.sh(리더만 초기화) → 서버 A/B 기동 → A에서 받은 토큰으로 B 호출 → 프록시(ALB 흉내) 경유 스모크 58개 → 동시 예약 10건 분산 → B 종료 시 무중단 → B 재기동 후 재분산, 13개 항목을 확인합니다.
+initdb.sh(리더만 초기화) → 서버 A/B 기동 → A에서 받은 토큰으로 B 호출 → 프록시(ALB 흉내) 경유 스모크 66개 → 동시 예약 10건 분산 → B 종료 시 무중단 → B 재기동 후 재분산, 13개 항목을 확인합니다.

@@ -22,8 +22,16 @@ ap.add_argument("--image", help="스코어카드 이미지 경로 (기본: 자�
 ap.add_argument("--timeout", type=int, default=60, help="비동기 처리 대기 최대 초")
 args = ap.parse_args()
 BASE = args.base.rstrip("/")
-PHONE = f"010-{uuid.uuid4().int % 8000 + 2000}-{uuid.uuid4().int % 9000 + 1000}"   # 테스트 고객 휴대폰
-MASKED = PHONE[:4] + "****" + PHONE[-5:]
+def new_phone():
+    return f"010-{uuid.uuid4().int % 8000 + 2000}-{uuid.uuid4().int % 9000 + 1000}"
+
+
+PHONE = new_phone()      # 대표 테스트 고객 휴대폰
+PIN = "4321"             # 테스트 고객 예약 비밀번호
+CUST = {}                # 휴대폰 → 고객 토큰 (X-Customer-Token)
+OWNER = {}               # 예약 번호 → 휴대폰
+PHONES = set()           # 이번 테스트에서 쓴 휴대폰 (알림 확인용)
+mask = lambda p: p[:4] + "****" + p[-5:]
 MEMBER_FEE = 23_000   # 정회원 정액 그린피
 STAFF = {"MANAGER": ("manager", "1111"), "FRONT": ("front", "2222"), "POS": ("pos", "3333")}  # DEMO_STAFF 기본값
 TOKENS = {}
@@ -87,18 +95,39 @@ def find_available(day_offset=1, skip=0):
     raise SystemExit("예약 가능한 티타임이 없습니다. init_db.py --reset 후 다시 실행하세요.")
 
 
-def book(tt, players=4, name="테스터"):
-    return call("POST", "/api/reservations",
-                {"tee_time_id": tt["id"], "customer_name": name, "phone": PHONE, "players": players,
-                 "companions": ["동반자A", "동반자B", "동반자C"][:players - 1]})
+def ccall(method, path, body=None, phone=PHONE, raw=None, headers=None):
+    """고객 API: 휴대폰 번호별 고객 토큰을 X-Customer-Token으로."""
+    hdrs = dict(headers or {})
+    if CUST.get(phone):
+        hdrs["X-Customer-Token"] = CUST[phone]
+    return call(method, path, body, raw=raw, headers=hdrs)
+
+
+def login_customer(phone, pin=PIN):
+    st, lg = call("POST", "/api/customer/login", {"phone": phone, "pin": pin})
+    if st == 200:
+        CUST[phone] = lg["token"]
+    return st, lg
+
+
+def book(tt, players=4, name="테스터", phone=None, pin=PIN):
+    """예약 요청: 휴대폰마다 다른 고객 (1인 한도에 걸리지 않게). 성공하면 고객 토큰 저장."""
+    phone = phone or new_phone()
+    PHONES.add(phone)
+    st, r = call("POST", "/api/reservations",
+                 {"tee_time_id": tt["id"], "customer_name": name, "phone": phone, "pin": pin, "players": players,
+                  "companions": ["동반자A", "동반자B", "동반자C"][:players - 1]})
+    if st == 202:
+        CUST[phone], OWNER[r["id"]] = r["customer_token"], phone
+    return st, r
 
 
 def reservation(rid):
-    return call("GET", f"/api/reservations/{rid}?phone={PHONE}")[1]
+    return ccall("GET", f"/api/reservations/{rid}", phone=OWNER[rid])[1]
 
 
-def book_and_confirm(tt, players=4):
-    st, r = book(tt, players)
+def book_and_confirm(tt, players=4, phone=None):
+    st, r = book(tt, players, phone=phone)
     assert st == 202, (st, r)
     return wait_for(lambda: reservation(r["id"]), lambda x: x["status"] == "CONFIRMED", "비동기 확정")
 
@@ -157,12 +186,13 @@ check(f"티타임 조회 캐시 (1차 {h1.get('X-Cache')} {h1.get('X-Response-Ti
 
 # 1) 예약 요청 → 비동기 확정
 tt = find_available()
-st, r = book(tt)
+st, r = book(tt, phone=PHONE)
 check(f"예약 요청 202 + LOCKED (잠금={r.get('pipeline', {}).get('lock')}, 큐={r.get('pipeline', {}).get('queue')})",
       st == 202 and r["status"] == "LOCKED", r)
 check("요금 계산 (그린피×인원 + 카트비 + 캐디피)",
       r["green_fee"] == tt["price_per_player"] * 4 and r["total_price"] == r["green_fee"] + r["cart_fee"] + r["caddie_fee"])
-st, dup = book(tt)
+other = new_phone()
+st, dup = book(tt, phone=other)
 check(f"같은 티타임 중복 요청 차단 (409, {dup.get('code')})", st == 409, dup)
 t0 = time.time()
 c = wait_for(lambda: reservation(r["id"]), lambda x: x["status"] == "CONFIRMED", "비동기 확정")
@@ -171,11 +201,31 @@ _, _, h3 = call("GET", f"/api/tee-times?play_date={tt['play_date']}", full=True)
 _, rows = call("GET", f"/api/tee-times?play_date={tt['play_date']}")
 check("상태 변경 후 캐시 무효화 (최신 상태 반영)",
       next(t for t in rows if t["id"] == tt["id"])["status"] == "CONFIRMED", h3.get("X-Cache"))
-st, bad = call("POST", f"/api/reservations/{r['id']}/cancel", {"phone": "010-0000-0001"})
-check("다른 휴대폰 번호로 취소 시도 차단 (403)", st == 403, bad)
+st_n, _ = call("GET", f"/api/reservations/{r['id']}")
+login_customer(other)
+st, bad = ccall("POST", f"/api/reservations/{r['id']}/cancel", phone=other)
+check(f"고객 토큰 없이 조회 차단 ({st_n}) · 다른 고객이 취소 시도 차단 ({st})", st_n == 401 and st == 403, bad)
+
+# 1-1) 예약 비밀번호 · 실패 잠금 · 프런트 재설정 · 1인 한도
+st, nopin = call("POST", "/api/reservations", {"tee_time_id": tt["id"], "customer_name": "x", "phone": new_phone(), "players": 4})
+st2, wrong = book(find_available(skip=1), phone=PHONE, pin="0000")
+check(f"비밀번호 없이 예약 차단 ({st}) · 이미 있는 번호를 틀린 비밀번호로 예약 차단 ({st2})",
+      st == 400 and nopin["code"] == "PIN_REQUIRED" and st2 == 401 and wrong["code"] == "PIN_WRONG", (nopin, wrong))
+lk = new_phone()
+st, ps = call("POST", "/api/admin/customers/pin", {"phone": lk, "pin": "5555", "name": "잠금테스트"}, role="FRONT")
+codes_ = [call("POST", "/api/customer/login", {"phone": lk, "pin": "0000"})[1]["code"] for _ in range(5)]
+st_ok, locked = call("POST", "/api/customer/login", {"phone": lk, "pin": "5555"})
+call("POST", "/api/admin/customers/pin", {"phone": lk, "pin": "6666"}, role="FRONT")
+st_again, lg = call("POST", "/api/customer/login", {"phone": lk, "pin": "6666"})
+check(f"비밀번호 5번 틀리면 잠금 ({codes_[-1]}, 맞는 번호도 {st_ok}) → 프런트 재설정 후 로그인 ({st_again})",
+      st == 200 and codes_[:4] == ["PIN_WRONG"] * 4 and codes_[4] == "PIN_LOCKED" and st_ok == 423 and st_again == 200, codes_)
+_, rows = call("GET", f"/api/tee-times?play_date={c['play_date']}")
+same_day = next(t for t in rows if t["bookable"])
+st, lim = ccall("POST", "/api/reservations", {"tee_time_id": same_day["id"], "customer_name": "테스터", "players": 4})
+check(f"1인 한도: 같은 날 두 번째 팀 차단 ({lim.get('code')}, 고객 토큰으로 예약)", st == 409 and lim["code"] == "LIMIT_DAY", lim)
 
 # 2) 취소 → 재판매
-st, x = call("POST", f"/api/reservations/{r['id']}/cancel", {"phone": PHONE})
+st, x = ccall("POST", f"/api/reservations/{r['id']}/cancel")
 fee = cancel_fee(c)
 check(f"예약 취소 CONFIRMED → CANCELLED (기한 지난 취소 위약금 {x.get('penalty', 0):,}원 = {c['cancel_penalty']['label']})",
       st == 200 and x["status"] == "CANCELLED" and x["penalty"] == fee == c["cancel_penalty"]["amount"] and fee > 0, x)
@@ -184,7 +234,7 @@ check("취소된 티타임 AVAILABLE 복귀", next(t for t in rows if t["id"] ==
 
 # 2-1) 취소 위약금: 기한 전 무료 / 위약금은 이용일 미수금으로 수납 / 면제는 지배인만
 far = book_and_confirm(find_available(day_offset=5))
-st, xf = call("POST", f"/api/reservations/{far['id']}/cancel", {"phone": PHONE})
+st, xf = ccall("POST", f"/api/reservations/{far['id']}/cancel", phone=OWNER[far["id"]])
 check(f"무료 취소 기한 전 취소는 위약금 없음 ({far['play_date']}, 기한 {far['cancel_penalty']['free_until']})",
       st == 200 and xf["status"] == "CANCELLED" and xf["penalty"] == 0 and far["cancel_penalty"]["amount"] == 0, xf)
 _, det = call("GET", f"/api/admin/reservations/{r['id']}/detail")
@@ -199,6 +249,40 @@ st_f, bad = call("POST", f"/api/admin/reservations/{rw['id']}/cancel", {"waive_p
 st, xw = call("POST", f"/api/admin/reservations/{rw['id']}/cancel", {"waive_penalty": True})
 check(f"위약금 면제 취소는 지배인만 (프런트 {st_f}, 사유 {xw.get('cancel_reason')})",
       st_f == 403 and st == 200 and xw["penalty"] == 0 and xw["cancel_reason"] == "ADMIN_WAIVED", (bad, xw))
+
+# 2-2) 대기 예약: 찬 티에 대기 → 취소 → (큐 → 워커) 1순위 우선권 + 문자 → 다른 고객 차단 → 양보 → 2순위 예약
+wa = book_and_confirm(find_available(day_offset=2))
+wb, wc = new_phone(), new_phone()
+for p_ in (wb, wc):
+    PHONES.add(p_)
+    call("POST", "/api/admin/customers/pin", {"phone": p_, "pin": PIN}, role="FRONT")
+    login_customer(p_)
+st_b, eb = ccall("POST", "/api/waitlist", {"tee_time_id": wa["tee_time_id"], "players": 4}, phone=wb)
+st_c, ec = ccall("POST", "/api/waitlist", {"tee_time_id": wa["tee_time_id"], "players": 4}, phone=wc)
+st_x, ex = ccall("POST", "/api/waitlist", {"tee_time_id": find_available(day_offset=2)["id"], "players": 4}, phone=wb)
+st_l, el = ccall("POST", "/api/waitlist", {"tee_time_id": wa["tee_time_id"], "players": 4}, phone=OWNER[wa["id"]])
+check(f"찬 티타임에 대기 1·2순위 등록 (빈 티는 예약 안내 {ex.get('code')}, 같은 날 예약 있으면 {el.get('code')})",
+      st_b == 201 and st_c == 201 and eb["position"] == 1 and ec["position"] == 2 and st_x == 409
+      and st_l == 409 and el.get("code") == "LIMIT_DAY", (eb, ec, ex, el))
+ccall("POST", f"/api/reservations/{wa['id']}/cancel", phone=OWNER[wa["id"]])
+mine_b = wait_for(lambda: ccall("GET", "/api/waitlist", phone=wb)[1], lambda rows: rows and rows[0]["status"] == "OFFERED",
+                  "대기 1순위 우선권")
+_, rows = call("GET", f"/api/tee-times?play_date={wa['play_date']}")
+tee = next(t for t in rows if t["id"] == wa["tee_time_id"])
+st_o, other_try = book(tee)
+check(f"취소 → 1순위에게 우선권 ({mine_b[0]['offer_until'][11:16]}까지), 다른 고객 예약 차단 ({other_try.get('code')})",
+      mine_b[0]["can_book"] and not tee["bookable"] and tee["offered_until"] and st_o == 409
+      and other_try["code"] == "WAITLIST_OFFERED", (mine_b, tee, other_try))
+ccall("POST", f"/api/waitlist/{mine_b[0]['id']}/cancel", phone=wb)
+mine_c = wait_for(lambda: ccall("GET", "/api/waitlist", phone=wc)[1], lambda rows: rows and rows[0]["status"] == "OFFERED",
+                  "대기 2순위 우선권")
+st, rc = ccall("POST", "/api/reservations", {"tee_time_id": wa["tee_time_id"], "customer_name": "대기2순위", "players": 4},
+               phone=wc)
+if st == 202:
+    OWNER[rc["id"]] = wc
+fin = ccall("GET", "/api/waitlist", phone=wc)[1]
+check(f"1순위가 양보 → 2순위 우선권 → 고객 토큰으로 예약 (예약 #{rc.get('id')}, 대기 {fin[0]['status']})",
+      st == 202 and fin[0]["status"] == "BOOKED" and fin[0]["reservation_id"] == rc["id"], (rc, fin))
 
 # 3) 체크인 → POS 전표 → 조인 → 개인·1/N 결제 → 퇴장
 r2 = book_and_confirm(find_available(skip=1), players=3)
@@ -346,6 +430,15 @@ check(f"노쇼 취소(지배인만, 프런트 {st_f}) → CONFIRMED, 위약금 �
       and un["settlement"]["total"] == 0, un.get("settlement"))
 st, ns = call("POST", f"/api/admin/reservations/{r3['id']}/no-show")
 check("다시 노쇼 처리 가능 (새 위약금)", st == 200 and ns["status"] == "NO_SHOW" and ns["penalty"] > 0, ns)
+_, det3 = call("GET", f"/api/admin/reservations/{r3['id']}/detail")
+acts = [h["action"] for h in det3["history"]]
+st_f, _ = call("GET", "/api/admin/audit", role="FRONT")
+st, logs = call("GET", "/api/admin/audit?limit=200")
+names = {x["staff"] for x in logs}
+check(f"직원 작업 기록: 팀 상세에 {', '.join(h['label'] for h in det3['history'][:3])} · 전체 기록은 지배인만 (프런트 {st_f})",
+      acts[:3] == ["NO_SHOW", "UNDO_NO_SHOW", "NO_SHOW"] and st_f == 403 and st == 200
+      and {"VOID_PAYMENT", "UNDO_COMPLETE", "CANCEL_WAIVED", "CUSTOMER_PIN"} <= {x["action"] for x in logs}
+      and "김지배" in names, acts)
 
 # 5) 인원 검증
 st, bad = book(find_available(skip=3), players=2)
@@ -363,19 +456,20 @@ check(f"동시 예약 30건 중 1건만 성공 (202={codes.count(202)}, 409={cod
 # 7) 스코어카드: Presigned 업로드 → 이벤트 → OCR
 img = Path(args.image).read_bytes() if args.image else make_png()
 ctype = "image/jpeg" if args.image and args.image.lower().endswith((".jpg", ".jpeg")) else "image/png"
-st, up = call("POST", "/api/scorecards/upload-url", {"phone": PHONE, "reservation_id": r2["id"],
-                                                    "filename": "card.png", "content_type": ctype, "size": len(img)})
+P2 = OWNER[r2["id"]]
+st, up = ccall("POST", "/api/scorecards/upload-url", {"reservation_id": r2["id"], "filename": "card.png",
+                                                     "content_type": ctype, "size": len(img)}, phone=P2)
 check(f"Presigned 업로드 URL 발급 (local={up.get('upload', {}).get('local')})", st == 201 and up["upload"]["url"], up)
 body, hdr = multipart(up["upload"]["fields"], "file", "card.png", img, ctype)
 st, _ = call("POST", up["upload"]["url"], raw=body, headers=hdr)
 check(f"스토리지 직접 업로드 ({st})", st in (200, 201, 204))
 sid = up["scorecard"]["id"]
-sc = wait_for(lambda: call("GET", f"/api/scorecards/{sid}?phone={PHONE}")[1],
+sc = wait_for(lambda: ccall("GET", f"/api/scorecards/{sid}", phone=P2)[1],
               lambda s: s["ocr_status"] not in ("UPLOADING", "PROCESSING"), "OCR 처리")
 check(f"업로드 이벤트 → OCR → DB 기록 (상태 {sc['ocr_status']}, 총 {sc['total_score']}타, "
       f"엔진 {(sc['parsed'] or {}).get('engine')})", sc["ocr_status"] != "FAILED", sc)
-st, bad = call("POST", "/api/scorecards/upload-url", {"phone": PHONE, "filename": "a.gif",
-                                                     "content_type": "image/gif", "size": 10})
+st, bad = ccall("POST", "/api/scorecards/upload-url", {"filename": "a.gif", "content_type": "image/gif", "size": 10},
+                phone=P2)
 check("지원하지 않는 형식 거부 (400)", st == 400, bad)
 
 # 8) 통계
@@ -405,6 +499,11 @@ st, ro = call("POST", "/api/admin/settlement/reopen", {"play_date": d})
 st2, cl = call("POST", "/api/admin/settlement/close", {"play_date": d})
 check(f"일 마감 취소(지배인만, 프런트 {st_f}) → 다시 마감", st_f == 403 and st == 200 and not ro["closed"]
       and st2 == 200 and cl["closed"], ro)
+rep_ = cl.get("report") or {}
+st_j, rj = call("GET", rep_.get("json", {}).get("url", "/none"))
+st_c, _ = call("GET", rep_.get("csv", {}).get("url", "/none"))
+check(f"일 마감 보고서 저장 ({rep_.get('json', {}).get('key', '-').rsplit('/', 1)[-1]}, JSON {st_j} · CSV {st_c})",
+      st_j == 200 and st_c == 200 and rj and "lines" in rj and rj["play_date"] == d, rep_)
 
 # 10) 배치 (batch_worker와 같은 함수)
 st, b = call("POST", "/api/admin/batch/all")
@@ -413,10 +512,12 @@ check(f"배치 수동 실행 ({tasks})", st == 200 and len(b["results"]) == 4, b
 
 # 11) 알림 기록
 time.sleep(1)
-_, notes = call("GET", "/api/admin/notifications?limit=100")
-mine = [n for n in notes if n["to"] == MASKED]
+_, notes = call("GET", "/api/admin/notifications?limit=300")
+masked = {mask(p) for p in PHONES}
+mine = [n for n in notes if n["to"] in masked]
 events = {n["event"] for n in mine}
-check(f"문자 알림 기록 ({', '.join(sorted(events))}, 받는 번호 {MASKED})",
-      {"reservation.confirmed", "reservation.cancelled", "reservation.no_show", "reservation.no_show_cancelled"} <= events and all("@" not in n["to"] for n in notes), events)
+check(f"문자 알림 기록 ({', '.join(sorted(events))}, 받는 번호 예: {mask(PHONE)})",
+      {"reservation.confirmed", "reservation.cancelled", "reservation.no_show", "reservation.no_show_cancelled",
+       "waitlist.offered"} <= events and all("@" not in n["to"] for n in notes), events)
 
 print(f"\n전체 {passed}개 검사 통과")

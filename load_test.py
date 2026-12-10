@@ -12,6 +12,7 @@
 import argparse
 import json
 import os
+import random
 import sys
 import threading
 import time
@@ -26,6 +27,9 @@ REASON = {
     "ALREADY_BOOKED": "RDS 상태 확인: 이미 예약됨",
     "DB_CONFLICT": "RDS 조건부 UPDATE 실패 (버전 충돌)",
     "BUSY": "다른 요청 처리 중",
+    "LIMIT_DAY": "1인 한도: 같은 날 이미 예약 있음",
+    "LIMIT_TOTAL": "1인 한도: 남은 예약 수 초과",
+    "WAITLIST_OFFERED": "대기자 우선 예약 시간",
 }
 
 ap = argparse.ArgumentParser(description="동시 예약 충돌 시연")
@@ -39,11 +43,13 @@ args = ap.parse_args()
 BASE = args.base.rstrip("/")
 
 
-def call(method, path, body=None, token=None):
+def call(method, path, body=None, token=None, customer=None):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if customer:
+        headers["X-Customer-Token"] = customer
     req = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
@@ -83,12 +89,14 @@ print(f"\n대상 티타임 #{tt['id']}  {tt['play_date']} {tt['part_name']} {tt.
 print(f"{args.requests}명이 동시에 예약 버튼을 누릅니다...\n")
 
 barrier = threading.Barrier(args.requests)
+RUN = random.randint(7000, 7999)
 results = [None] * args.requests
 
 
 def worker(i):
     name = "DLQ-TEST" if args.dlq else f"고객{i + 1:02d}"
-    body = {"tee_time_id": tt["id"], "customer_name": name, "phone": f"010-7000-{i + 1:04d}", "players": 4}
+    # 실행마다 다른 번호 (1인 하루 1팀 한도에 이전 실행 기록이 걸리지 않게), 처음 예약이라 비밀번호가 새로 정해짐
+    body = {"tee_time_id": tt["id"], "customer_name": name, "phone": f"010-{RUN:04d}-{i + 1:04d}", "pin": "1234", "players": 4}
     barrier.wait()  # 모든 스레드가 준비되면 동시에 출발
     t0 = time.perf_counter()
     st, data, headers = call("POST", "/api/reservations", body)
@@ -135,9 +143,9 @@ if not winner:
 
 print(f"\n{B}성공한 예약 #{winner['id']}의 비동기 확정 추적{X} (API는 202로 즉시 응답, 워커가 확정)")
 t0, last = time.time(), None
-phone = winner["phone"]
+ctoken = winner.get("customer_token")   # 예약 응답에 들어 있는 고객 토큰으로 진행 상태 조회
 while time.time() - t0 < args.watch:
-    st, cur, _ = call("GET", f"/api/reservations/{winner['id']}?phone={phone}")
+    st, cur, _ = call("GET", f"/api/reservations/{winner['id']}", customer=ctoken)
     status = (cur or {}).get("status")
     if status != last:
         mark = {"LOCKED": Y + ("🔒 LOCKED (DynamoDB 선점 + RDS 임시 확보, SQS 대기)" if AWS_QUEUE

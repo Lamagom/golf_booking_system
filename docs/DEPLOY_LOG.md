@@ -73,3 +73,17 @@ Learner Lab 세션이 끝나면 EC2는 멈추지만 RDS는 남아 과금될 수 
 
 - 서버 장애 → 자동 복구 장면(`DEMO_10MIN_LIVE.md` ⑥): 로드밸런서와 서버 2대가 필요. 17일 리허설 때 전체 구성(`AWS_SETUP_STEP_BY_STEP.md`)으로 녹화하거나, 이 장면은 생략.
 - HTTPS·CloudFront: 이 구성은 http 주소. 발표에는 문제 없음.
+
+## 7. 12-10 밤: 실사용 보강 → 코드 재배포 필요
+
+추가: 고객 예약 비밀번호(5회 잠금)·1인 예약 한도·대기 예약(취소 시 1순위 30분 우선권 + 문자)·직원 작업 기록·일 마감 보고서(S3 `reports/daily/`)·발표 전 점검 `deploy/aws/preflight.py`.
+
+```bash
+cd ~/golf-booking            # 새 zip을 풀어 둔 폴더
+python3 deploy/aws/mini_deploy.py --code
+python3 deploy/aws/preflight.py
+```
+- DB 리셋 불필요: 새 표(customers, waitlist, audit_logs)와 tee_times 새 칸 2개는 배포 때 `init_db.py`가 자동 추가 (MariaDB에서 기존 데이터 1,373건 유지 확인).
+- 고객 API가 바뀌어(휴대폰 번호만으로 조회·취소 불가) 슬라이드 LIVE 버튼도 새 코드가 필요. `/present/`는 위 명령으로 같이 올라감.
+- 시연 고객: `010-1234-5678` / 예약 비밀번호 `1234` (배포 때 자동 생성).
+- 검증(모의 AWS): 스모크 66/66, `aws_local_e2e.py` 성공, 서버 2대 13/13, 동시 예약 1/10.

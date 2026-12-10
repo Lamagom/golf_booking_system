@@ -13,9 +13,12 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from . import settlement as stl
 from .config import settings
-from .models import (Caddie, Charge, ChargeCategory as CC, Course, DailyClosing, Payment, PaymentMethod, Reservation,
+from .models import (AuditLog, Caddie, Customer, Charge, ChargeCategory as CC, Course, DailyClosing, Payment, PaymentMethod, Reservation,
                      ReservationMember, ReservationStatus as RS, TeeTime, TeeTimeStatus as TS)
-from .adapters import get_queue
+from . import cloudtrace as trace
+from . import phone as phones
+from . import waitlist
+from .adapters import get_queue, get_storage
 from .services import (BookingError, _iso, _move_reservation, _move_tee_time, _starts_at, assign_locker, check_in,
                        fees_for, green_fee_charge,
                        invalidate_tee_times, post_cart_fee, release_expired_holds, reservation_dict, route_label,
@@ -77,6 +80,7 @@ def tee_sheet(db: Session, play_date: date) -> dict[str, Any]:
         .where(TeeTime.play_date == play_date, Reservation.status.in_(ACTIVE))
     ).all()
     by_tt = {r.tee_time_id: r for r in res}
+    waits = waitlist.counts_by_tee(db, [t.id for t in tts])
     rows: dict[tuple, dict] = {}
     counts = {"slots": len(tts), "booked": 0, "checked_in": 0, "completed": 0, "no_show": 0, "players": 0,
               "unsettled": 0}
@@ -84,7 +88,9 @@ def tee_sheet(db: Session, play_date: date) -> dict[str, Any]:
         row = rows.setdefault((tt.part_no, tt.tee_off), {"part_no": tt.part_no, "part_name": tt.part.name,
                                                           "tee_off": tt.tee_off, "cells": {}})
         cell = {"tee_time_id": tt.id, "status": tt.status, "fee_label": tt.fee_label,
-                "price_per_player": tt.price_per_player, "is_past": _starts_at(tt) <= datetime.now()}
+                "price_per_player": tt.price_per_player, "is_past": _starts_at(tt) <= datetime.now(),
+                "waitlist": waits.get(tt.id, 0),
+                "offered_until": _iso(tt.offer_until) if waitlist.offer_active(tt) else None}
         r = by_tt.get(tt.id)
         if r:
             bill = settlement_of(r) if r.status in PAYABLE else None
@@ -149,6 +155,10 @@ def reservation_detail(db: Session, reservation_id: int) -> dict[str, Any]:
     data["can_add_member"] = r.status in (RS.CONFIRMED, RS.CHECKED_IN) and r.players < r.tee_time.max_players
     data["can_move"] = r.status in (RS.CONFIRMED, RS.CHECKED_IN) and not data["day_closed"]
     data["arrived"] = sum(1 for m in r.members if m.checked_in_at)
+    data["history"] = audit_list(db, reservation_id=r.id, limit=20)          # 이 팀에 대한 직원 작업 기록
+    c = db.scalars(select(Customer).where(Customer.phone == phones.normalize(r.phone))).first() if r.phone else None
+    data["online_pin"] = {"has_pin": bool(c and c.pin_hash),
+                          "locked": bool(c and c.locked_until and c.locked_until > datetime.now())}
     return data
 
 
@@ -404,7 +414,7 @@ def move_tee(db: Session, reservation_id: int, target_id: int) -> dict[str, Any]
     for d in {r.tee_time.play_date, target.play_date}:
         if _closed(db, d):
             raise BookingError(409, f"{d} 영업일은 마감되었습니다.", "CLOSED")
-    old_date = r.tee_time.play_date
+    old_date, old_id = r.tee_time.play_date, r.tee_time_id
     with tee_time_mutex(target.id):
         db.rollback()
         release_expired_holds(db)
@@ -412,6 +422,9 @@ def move_tee(db: Session, reservation_id: int, target_id: int) -> dict[str, Any]
         target = db.get(TeeTime, target_id)
         if target.status != TS.AVAILABLE:
             raise BookingError(409, "빈 티로만 옮길 수 있습니다.", "NOT_AVAILABLE")
+        if waitlist.offer_active(target) and target.offer_phone != r.phone:
+            raise BookingError(409, f"대기 고객에게 우선 예약권을 준 티입니다 ({target.offer_until:%H:%M}까지).",
+                               "WAITLIST_OFFERED")
         moved = db.execute(update(TeeTime).where(TeeTime.id == target.id, TeeTime.status == TS.AVAILABLE,
                                                  TeeTime.version == target.version)
                            .values(status=r.status, version=TeeTime.version + 1, hold_expires_at=None)
@@ -431,6 +444,7 @@ def move_tee(db: Session, reservation_id: int, target_id: int) -> dict[str, Any]
                 _reprice_green_fee(r, m)
         db.commit()
     invalidate_tee_times(old_date, target.play_date)
+    waitlist.offer_next(db, old_id)          # 비게 된 원래 티 → 대기 1순위에게
     return reservation_detail(db, reservation_id)
 
 
@@ -699,7 +713,7 @@ def void_payment(db: Session, payment_id: int) -> dict[str, Any]:
 
 
 # ================================================================ 일 마감 정산
-def daily_settlement(db: Session, play_date: date) -> dict[str, Any]:
+def daily_settlement(db: Session, play_date: date, with_lines: bool = False) -> dict[str, Any]:
     res = db.scalars(
         select(Reservation).join(TeeTime)
         .options(joinedload(Reservation.tee_time).joinedload(TeeTime.course),
@@ -714,7 +728,7 @@ def daily_settlement(db: Session, play_date: date) -> dict[str, Any]:
     by_outlet = {k: 0 for k in stl.OUTLETS}
     by_method = {k: 0 for k in stl.METHOD_LABEL}
     teams = {"checked_in": 0, "completed": 0, "no_show": 0, "late_cancel": 0, "players": 0}
-    receivables, still_playing = [], []
+    receivables, still_playing, lines = [], [], []
     pay_count = {"individual": 0, "team": 0, "split": 0}
     for r in res:
         teams[{"CHECKED_IN": "checked_in", "COMPLETED": "completed", "NO_SHOW": "no_show",
@@ -736,6 +750,7 @@ def daily_settlement(db: Session, play_date: date) -> dict[str, Any]:
         item = {"reservation_id": r.id, "tee_off": r.tee_time.tee_off, "part_name": r.tee_time.part.name,
                 "route": route_label(r.tee_time.course), "booker": r.customer_name, "status": r.status,
                 "total": bill["total"], "paid": bill["paid"], "balance": bill["balance"]}
+        lines.append({**item, "players": r.players})
         if r.status == RS.CHECKED_IN:
             still_playing.append(item)
         elif bill["balance"] > 0:
@@ -743,7 +758,14 @@ def daily_settlement(db: Session, play_date: date) -> dict[str, Any]:
     sales = sum(by_cat.values())
     collected = sum(by_method.values())
     closing = _closed(db, play_date)
+    report = None
+    if closing:
+        keys = json.loads(closing.summary_json or "{}").get("report") or {}
+        if keys:
+            storage = get_storage()
+            report = {k: {"key": v, "url": storage.get_url(v)} for k, v in keys.items()}
     return {
+        **({"lines": lines} if with_lines else {}), "report": report,
         "play_date": play_date.isoformat(), "teams": teams,
         "sales_total": sales, "collected_total": collected, "outstanding": sales - collected,
         "by_category": [{"category": k, "label": stl.CATEGORY_LABEL[k], "amount": v} for k, v in by_cat.items()],
@@ -764,12 +786,47 @@ def close_day(db: Session, play_date: date) -> dict[str, Any]:
     if summary["still_playing"]:
         raise BookingError(409, f"라운드 중인 팀 {len(summary['still_playing'])}팀이 있어 마감할 수 없습니다. "
                                 "퇴장 정산을 먼저 완료하세요.", "STILL_PLAYING")
-    db.add(DailyClosing(play_date=play_date, closed_at=datetime.now(),
-                        summary_json=json.dumps({k: summary[k] for k in
-                                                 ("teams", "sales_total", "collected_total", "outstanding",
-                                                  "by_category", "by_method")}, ensure_ascii=False)))
+    closed_at = datetime.now()
+    summary_keys = ("teams", "sales_total", "collected_total", "outstanding", "by_category", "by_method")
+    closing = DailyClosing(play_date=play_date, closed_at=closed_at,
+                           summary_json=json.dumps({k: summary[k] for k in summary_keys}, ensure_ascii=False))
+    db.add(closing)
     db.commit()
+    # 마감 보고서를 스토리지(AWS: S3, 로컬: uploads/)에 남김 - 회계 보관용. 실패해도 마감은 유지
+    try:
+        keys = save_daily_report(db, play_date, closed_at)
+        closing.summary_json = json.dumps({**{k: summary[k] for k in summary_keys}, "report": keys}, ensure_ascii=False)
+        db.commit()
+    except Exception:   # noqa: BLE001
+        import logging
+        logging.getLogger("golf.frontdesk").exception("일 마감 보고서 저장 실패")
     return daily_settlement(db, play_date)
+
+
+def save_daily_report(db: Session, play_date: date, closed_at: datetime) -> dict[str, str]:
+    """일 마감 보고서 JSON(요약+팀별) + CSV(엑셀용, UTF-8 BOM). 키에 임의 문자열을 붙여 추측할 수 없게 함."""
+    import csv
+    import io
+    import uuid
+    data = daily_settlement(db, play_date, with_lines=True)
+    data.pop("report", None)
+    data["closed_at"] = closed_at.isoformat(timespec="seconds")
+    base = f"{settings.REPORT_PREFIX}/{play_date:%Y/%m/%d}/settlement-{closed_at:%H%M%S}-{uuid.uuid4().hex[:8]}"
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["예약번호", "티오프", "루트", "대표자", "상태", "인원", "청구", "수납", "잔액"])
+    for x in data["lines"]:
+        w.writerow([x["reservation_id"], x["tee_off"], x["route"], x["booker"], x["status"], x["players"],
+                    x["total"], x["paid"], x["balance"]])
+    w.writerow([])
+    w.writerow(["합계", "", "", "", "", data["teams"]["players"], data["sales_total"], data["collected_total"],
+                data["outstanding"]])
+    storage = get_storage()
+    t = trace.Timer()
+    storage.save(base + ".json", json.dumps(data, ensure_ascii=False, indent=1, default=str).encode(), "application/json")
+    storage.save(base + ".csv", ("\ufeff" + buf.getvalue()).encode(), "text/csv; charset=utf-8")
+    trace.emit("ops", "storage", f"일 마감 보고서 저장 ({len(data['lines'])}팀) → {base}.json/.csv", ref=str(play_date), t=t)
+    return {"json": base + ".json", "csv": base + ".csv"}
 
 
 def reopen_day(db: Session, play_date: date) -> dict[str, Any]:
@@ -812,3 +869,43 @@ def phone_booking(db: Session, tee_time_id: int, customer_name: str, phone: Opti
                 m.member_type = t
         db.commit()
     return data
+
+
+# ================================================================ 직원 작업 기록 (감사 로그)
+AUDIT_LABEL = {
+    "CANCEL": "예약 취소(직원)", "CANCEL_WAIVED": "예약 취소 · 위약금 면제", "NO_SHOW": "노쇼 처리",
+    "UNDO_NO_SHOW": "노쇼 취소", "UNDO_CHECK_IN": "내장 취소", "CANCEL_ARRIVAL": "도착 취소",
+    "UNDO_COMPLETE": "퇴장 취소", "VOID_CHARGE": "전표 취소", "VOID_PAYMENT": "결제 취소(환불)",
+    "CLOSE_DAY": "일 마감", "REOPEN_DAY": "일 마감 취소", "CUSTOMER_PIN": "고객 비밀번호 설정",
+    "MOVE_TEE": "티 이동",
+}
+
+
+def audit(db: Session, staff: Staff, action: str, reservation_id: Optional[int] = None,
+          play_date: Optional[date] = None, amount: Optional[int] = None, detail: str = "") -> None:
+    """작업이 끝난 뒤 한 줄 기록. 기록 실패가 업무를 막지는 않음 (로그만)."""
+    try:
+        if reservation_id and play_date is None:
+            play_date = db.scalar(select(TeeTime.play_date).join(Reservation, Reservation.tee_time_id == TeeTime.id)
+                                  .where(Reservation.id == reservation_id))
+        db.add(AuditLog(at=datetime.now(), staff_name=(staff or {}).get("name") or "시스템",
+                        staff_role=(staff or {}).get("role") or "-", action=action, reservation_id=reservation_id,
+                        play_date=play_date, amount=amount, detail=(detail or "")[:255]))
+        db.commit()
+    except Exception:   # noqa: BLE001
+        db.rollback()
+        import logging
+        logging.getLogger("golf.audit").exception("작업 기록 실패: %s #%s", action, reservation_id)
+
+
+def audit_list(db: Session, play_date: Optional[date] = None, reservation_id: Optional[int] = None,
+               limit: int = 100) -> list[dict[str, Any]]:
+    stmt = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
+    if play_date:
+        stmt = stmt.where(or_(AuditLog.play_date == play_date, func.date(AuditLog.at) == play_date))
+    if reservation_id:
+        stmt = stmt.where(AuditLog.reservation_id == reservation_id)
+    return [{"id": a.id, "at": _iso(a.at), "staff": a.staff_name, "role": a.staff_role, "action": a.action,
+             "label": AUDIT_LABEL.get(a.action, a.action), "reservation_id": a.reservation_id,
+             "play_date": a.play_date.isoformat() if a.play_date else None, "amount": a.amount, "detail": a.detail}
+            for a in db.scalars(stmt).all()]

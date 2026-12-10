@@ -54,7 +54,7 @@
 ### ③ 스코어카드 → S3 → Lambda → Rekognition (3:40~4:50, 70초)
 | | 내용 |
 |---|---|
-| 왼쪽 (앱) | 고객 화면 스코어카드 → `docs/sample_scorecard.png` 업로드 |
+| 왼쪽 (앱) | 고객 화면 "내 예약 · 대기"에서 시연 고객 `010-1234-5678` / `1234` 로그인(미리 해 둠) → 스코어카드 → `docs/sample_scorecard.png` 업로드 |
 | 흐름 창 | `S3 업로드 URL 발급 (Presigned POST)` (EC2) → `S3 객체 생성 → S3 이벤트 알림으로 Lambda 호출` → `λ score_ocr_worker` → `Rekognition 글자 인식: 단어 n개, 홀 18개 → PARSED, 총 81타 (ms)` → `RDS 점수 저장` → `SNS` → `λ notify_worker` |
 | 증거 (콘솔) | S3 → 스코어카드 버킷 → `scorecards/` 새로 고침 → **방금 올린 객체**(시각·크기) |
 | 멘트 | "파일은 우리 서버를 거치지 않았습니다. 서버는 업로드 허가증만 주고, 브라우저가 S3에 직접 올렸습니다. 객체가 생기자 S3가 Lambda를 깨웠고 Rekognition이 18홀 점수를 읽었습니다." |
@@ -143,6 +143,16 @@
 
 ---
 
+## 5-1. 12-10 실사용 보강 후 재배포 (한 번)
+
+고객 예약 비밀번호·1인 한도·대기 예약·직원 작업 기록·마감 보고서(S3)가 추가되었습니다. 이미 배포한 Learner Lab 환경이면 CloudShell에서:
+```bash
+python3 deploy/aws/mini_deploy.py --code     # EB 새 버전 + Lambda 4종 (DB 리셋 불필요: 새 표·칸은 배포 때 자동 추가)
+python3 deploy/aws/preflight.py              # 발표 준비 완료 확인
+```
+- 고객 API가 바뀌어 **슬라이드 LIVE 버튼(live.js)도 새 코드**여야 합니다 (`/present/`는 위 `--code`로 같이 올라감).
+- 시연 고객 `010-1234-5678` / 비밀번호 `1234`는 배포 때 자동으로 만들어집니다 (이미 있으면 그대로).
+
 ## 6. 리허설·당일 체크리스트
 
 **리허설 날(17일, 전체 구성)**
@@ -154,7 +164,8 @@
 - [ ] `demo_down.sh`
 
 **발표 30분 전**
-- [ ] `demo_up.sh` 완료, 상태 녹색
+- [ ] CloudShell에서 `python3 deploy/aws/preflight.py --ocr` → 마지막 줄 **발표 준비 완료** (읽기 전용 점검 17항목: Lab 세션, EB 상태와 실제 응답, AWS 부품 사용 여부, 화면·슬라이드, golf-ops, RDS, 비밀값, DynamoDB, SQS·DLQ, SNS 구독, S3·OCR 트리거, Lambda 4종·SQS 트리거, Scheduler, CloudWatch, Rekognition). FAIL 줄 아래 `->` 안내대로 고치고 다시 실행
+- [ ] `demo_up.sh` 완료, 상태 녹색 (최소 구성이면 생략)
 - [ ] Lambda 4종 테스트 1회씩 (콜드 스타트 제거) → ②가 2초 안에 확정되는지 1회 확인
 - [ ] Redis `FLUSHDB` (①에서 MISS가 먼저 보이게)
 - [ ] 3장대로 창·탭 배치, 터미널에 명령 입력만 해 둠

@@ -8,6 +8,7 @@
 요금 출처 표기: [공개] 회원권 거래 사이트에 게시된 힐마루CC 요금 / [추정] 공개 자료가 없어 비슷한 영남권 골프장 관행으로 정함.
 취소 위약금(주중 3일·주말 4일 전까지 무료, 이후 10%/전날 20%/당일 30%)은 공정위 골프장 이용 표준약관(2022) 기준 (config.py).
 노쇼 위약금 그린피 50%는 [추정].
+1인 예약 한도(같은 날 1팀·주말 월 2팀·남은 예약 4팀)와 대기 예약(티당 3팀·우선권 30분)은 [추정] 국내 골프장 흔한 규칙 (config.py).
 """
 import logging
 import random
@@ -18,7 +19,7 @@ from sqlalchemy import func, inspect, select
 from . import settlement as stl
 from .config import settings
 from .database import Base, SessionLocal, engine
-from .models import (Caddie, Charge, ChargeCategory as CC, Course, DayType, GreenFeeRule, Payment, Reservation,
+from .models import (Caddie, Charge, ChargeCategory as CC, Course, Customer, DayType, GreenFeeRule, Payment, Reservation,
                      ReservationStatus as RS, RoundPart, Staff, TeeTime, TeeTimeStatus as TS)
 from .passwords import hash_pin
 from .services import build_members, fees_for, resolve_green_fee, tee_off_slots
@@ -75,10 +76,29 @@ def schema_outdated() -> bool:
     return bool(rows) and rows != {(c[0], c[4]) for c in COURSES}
 
 
+# 기존 테이블에 나중에 추가한 열 (재배포 때 데이터를 지우지 않고 ALTER TABLE ADD COLUMN, SQLite·MySQL 공통)
+NEW_COLUMNS = [("tee_times", "offer_phone", "VARCHAR(20)"), ("tee_times", "offer_until", "DATETIME")]
+
+
+def migrate_columns() -> list[str]:
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    added = []
+    with engine.begin() as conn:
+        for table, col, ddl in NEW_COLUMNS:
+            if table in tables and col not in {c["name"] for c in insp.get_columns(table)}:
+                conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl} NULL")
+                added.append(f"{table}.{col}")
+    if added:
+        log.info("DB 열 추가: %s", ", ".join(added))
+    return added
+
+
 def create_tables(reset: bool = False) -> None:
     if reset:
         Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    Base.metadata.create_all(bind=engine)   # 새 테이블(customers, waitlist, audit_logs)은 여기서 생성
+    migrate_columns()
 
 
 def seed_master(db) -> tuple[list[Course], list[RoundPart], list[GreenFeeRule]]:
@@ -257,6 +277,16 @@ def seed_staff(db) -> int:
     return added
 
 
+def seed_demo_customer(db) -> bool:
+    """시연 고객(010-1234-5678)의 온라인 예약 비밀번호. 이미 있으면 건드리지 않음."""
+    if db.scalars(select(Customer).where(Customer.phone == DEMO_PHONE)).first():
+        return False
+    db.add(Customer(phone=DEMO_PHONE, name="홍길동", pin_hash=hash_pin(settings.DEMO_CUSTOMER_PIN),
+                    pin_set_at=datetime.now()))
+    db.commit()
+    return True
+
+
 def init_db(reset: bool = False, seed_if_empty: bool = True) -> dict:
     if not reset and schema_outdated():
         if engine.dialect.name == "sqlite":
@@ -268,6 +298,7 @@ def init_db(reset: bool = False, seed_if_empty: bool = True) -> dict:
     create_tables(reset=reset)
     with SessionLocal() as db:
         staff = seed_staff(db)
+        seed_demo_customer(db)
         empty = db.scalar(select(func.count(Course.id))) == 0
         if empty and seed_if_empty:
             return {"seeded": True, "staff": staff, **seed(db)}

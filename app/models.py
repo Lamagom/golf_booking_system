@@ -104,6 +104,9 @@ class TeeTime(Base):
     status: Mapped[str] = mapped_column(String(20), default=TeeTimeStatus.AVAILABLE, nullable=False, index=True)
     version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # 낙관적 잠금용
     hold_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # 대기 예약: 취소로 빈 티를 대기 1순위 고객에게 offer_until까지 우선 제공 (그동안 다른 고객은 예약 불가)
+    offer_phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    offer_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
     course: Mapped[Course] = relationship(back_populates="tee_times")
@@ -305,3 +308,62 @@ class CloudEvent(Base):
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="ok")   # ok / reject / error
     origin: Mapped[str] = mapped_column(String(80), nullable=False)    # 처리한 곳: EC2 인스턴스(AZ) 또는 Lambda 이름
     ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # 이 단계에 걸린 시간
+
+
+class Customer(Base):
+    """온라인 예약 고객 (비회원 예약 비밀번호). 휴대폰 번호 1개 = 고객 1명.
+    비밀번호(숫자 4자리)는 처음 온라인 예약할 때 정하고, 잊으면 프런트에서 본인 확인 후 다시 정함.
+    연속 실패 PIN_MAX_FAILS번이면 PIN_LOCK_MINUTES분 잠금 (서버 여러 대여도 DB에 기록되어 공유)."""
+    __tablename__ = "customers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    phone: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(50), nullable=False)
+    pin_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+    pin_set_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WaitlistStatus:
+    WAITING = "WAITING"        # 대기 중
+    OFFERED = "OFFERED"        # 자리가 나서 우선 예약 기회 제공 중 (offer_until까지)
+    BOOKED = "BOOKED"          # 대기 → 예약 완료
+    EXPIRED = "EXPIRED"        # 제공 시간 안에 예약하지 않음 → 다음 대기자에게
+    CANCELLED = "CANCELLED"    # 고객이 대기 취소
+
+
+class Waitlist(Base):
+    """대기 예약. 예약이 찬 티타임에 대기 → 취소가 나면 1순위에게 문자 + 일정 시간 우선 예약."""
+    __tablename__ = "waitlist"
+    __table_args__ = (Index("ix_waitlist_tee_status", "tee_time_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tee_time_id: Mapped[int] = mapped_column(ForeignKey("tee_times.id"), nullable=False)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    customer_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    players: Mapped[int] = mapped_column(Integer, default=4, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default=WaitlistStatus.WAITING, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+    offered_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    offer_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    reservation_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)   # 대기에서 예약된 번호
+
+    tee_time: Mapped[TeeTime] = relationship()
+
+
+class AuditLog(Base):
+    """직원 작업 기록: 돈·상태를 되돌리는 작업(환불, 전표·예약 취소, 내장·퇴장·노쇼 취소, 위약금 면제, 일 마감/취소,
+    고객 비밀번호 재설정)을 누가 언제 했는지 남김. 수정·삭제 API는 없음."""
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False, index=True)
+    staff_name: Mapped[str] = mapped_column(String(30), nullable=False)
+    staff_role: Mapped[str] = mapped_column(String(10), nullable=False)
+    action: Mapped[str] = mapped_column(String(30), nullable=False)
+    reservation_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    play_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True)
+    amount: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    detail: Mapped[str] = mapped_column(String(255), nullable=False, default="")

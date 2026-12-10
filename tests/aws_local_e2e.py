@@ -191,8 +191,8 @@ try:
     req = urllib.request.Request(base + "/api/tee-times?play_date=" + time.strftime("%Y-%m-%d", time.localtime(time.time() + 6 * 86400)))
     rows = json.loads(urllib.request.urlopen(req).read())
     tt = next(x for x in rows if x["bookable"])
-    body = json.dumps({"tee_time_id": tt["id"], "customer_name": "DLQ-TEST", "phone": "010-0000-9999",
-                       "players": 4}).encode()
+    body = json.dumps({"tee_time_id": tt["id"], "customer_name": "DLQ-TEST",
+                       "phone": f"010-0000-{int(time.time()) % 10000:04d}", "pin": "1234", "players": 4}).encode()
     urllib.request.urlopen(urllib.request.Request(base + "/api/reservations", data=body, method="POST",
                                                   headers={"Content-Type": "application/json"}))
     for _ in range(60):

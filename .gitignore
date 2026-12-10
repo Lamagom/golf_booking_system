@@ -7,9 +7,3 @@ data/*.log
 uploads/*
 !uploads/.gitkeep
 !data/.gitkeep
-
-.env
-*.env
-!*.env.example
-.pytest_cache/
-*.zip

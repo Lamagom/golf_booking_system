@@ -122,6 +122,22 @@ class Settings:
     DEMO_STAFF: str = os.getenv("DEMO_STAFF", "manager:김지배:MANAGER:1111,front:이프런트:FRONT:2222,"
                                               "pos:박그늘:POS:3333")
 
+    # 고객 온라인 예약 (비회원 예약 비밀번호: 휴대폰 번호 + 숫자 4자리)
+    CUSTOMER_TOKEN_MINUTES: int = int(os.getenv("CUSTOMER_TOKEN_MINUTES", "60"))   # 고객 로그인 유지 시간
+    PIN_MAX_FAILS: int = int(os.getenv("PIN_MAX_FAILS", "5"))                     # 연속 실패 횟수 → 잠금
+    PIN_LOCK_MINUTES: int = int(os.getenv("PIN_LOCK_MINUTES", "10"))
+    DEMO_CUSTOMER_PIN: str = os.getenv("DEMO_CUSTOMER_PIN", "1234")               # 시연 고객(010-1234-5678) 비밀번호
+    # 1인 예약 한도 [추정: 영남권 골프장 온라인 예약 관행] - 매크로·싹쓸이 방지. 직원 전화 예약은 예외
+    LIMIT_PER_DAY: int = int(os.getenv("LIMIT_PER_DAY", "1"))                     # 같은 날 진행 중 예약 팀 수
+    LIMIT_WEEKEND_PER_MONTH: int = int(os.getenv("LIMIT_WEEKEND_PER_MONTH", "2"))  # 같은 달 주말 예약 팀 수
+    LIMIT_ACTIVE_TOTAL: int = int(os.getenv("LIMIT_ACTIVE_TOTAL", "4"))           # 앞으로 남은 예약 전체
+    # 대기 예약 [추정]
+    WAITLIST_PER_TEE: int = int(os.getenv("WAITLIST_PER_TEE", "3"))               # 티타임 1개당 대기 팀 수
+    WAITLIST_PER_CUSTOMER: int = int(os.getenv("WAITLIST_PER_CUSTOMER", "3"))     # 고객 1명 동시 대기 수
+    WAITLIST_OFFER_MINUTES: int = int(os.getenv("WAITLIST_OFFER_MINUTES", "30"))  # 자리가 나면 우선 예약 시간
+    # 일 마감 보고서 저장 위치 (스토리지 어댑터: 로컬 uploads/ 또는 S3 버킷)
+    REPORT_PREFIX: str = os.getenv("REPORT_PREFIX", "reports/daily")
+
     # 운영 정책 (골프장 ERP의 기준정보에 해당)
     TEE_INTERVAL_MINUTES: int = int(os.getenv("TEE_INTERVAL_MINUTES", "7"))  # 티오프 간격
     TEAM_SIZE: int = int(os.getenv("TEAM_SIZE", "4"))                         # 1팀 기준 인원

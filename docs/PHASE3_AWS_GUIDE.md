@@ -232,7 +232,7 @@ bash deploy/aws/cloudwatch_setup.sh app/golf-alb/<ID> targetgroup/golf-api-tg/<I
 | ② DLQ | `python load_test.py https://<CF> --dlq` | 약 1분 뒤 DLQ 1건, 알람 golf-dlq-not-empty → SNS → notify_worker → 알림 기록에 운영 알람. 예약은 5분 뒤 HOLD_EXPIRED로 자동 반환 |
 | ③ OCR | 웹에서 시연용 카드 업로드 또는 `aws s3 cp` | 수 초 내 PARSED 81타, 관리자 알림 로그 `scorecard.parsed` (sns, golf-score-ocr-worker) |
 | ④ 배치 | Lambda 테스트 `{"task":"all"}` 또는 관리자 화면 [전체 실행] | 오픈 팀 수·리마인드 건수·자동 노쇼 건수 출력, 로그 그룹에 기록 |
-| 통합 | `python tests/smoke_test.py https://<CF> --image docs/sample_scorecard.png` | 58개 통과 |
+| 통합 | `python tests/smoke_test.py https://<CF> --image docs/sample_scorecard.png` | 66개 통과 |
 
 ## 7. 로컬 검증 결과 (개발 중 확인)
 

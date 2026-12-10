@@ -5,22 +5,25 @@ from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Optional
 
-from fastapi import Depends, FastAPI, File, Form, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
-from . import auth, cloudtrace, frontdesk, services
-from .adapters import get_queue
+
+from . import auth, cloudtrace, customers, frontdesk, services, waitlist
+from .adapters import get_lock, get_queue
 from .config import FRONTEND_DIR, UPLOAD_DIR, mask_url, settings
 from .database import DATABASE_URL, SessionLocal, engine, get_db, ping
-from .schemas import (AdminCancelRequest, AssignRequest, BatchRequest, ChargeRequest, CheckInRequest, CloseRequest, PhoneBody, LoginRequest,
+from .schemas import (AdminCancelRequest, AssignRequest, BatchRequest, ChargeRequest, CheckInRequest, CloseRequest,
+                      CustomerLogin, CustomerPinReset, LoginRequest, WaitlistRequest,
                       MemberAdd, MemberUpdate, MoveRequest, OpenTeeTimesRequest, PaymentRequest, PhoneBookingRequest,
                       ReservationRequest, ScorecardUploadRequest, SplitRequest)
 from .instance import served_by
 from .seed import init_db
+from .models import Charge, Payment
 from .services import BookingError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -103,42 +106,91 @@ def get_tee_times(response: Response, play_date: date = Query(default_factory=da
     return rows
 
 
+# ------------------------------------------------------------------ 고객: 로그인 (휴대폰 번호 + 예약 비밀번호)
+def customer(x_customer_token: Optional[str] = Header(default=None)) -> dict:
+    """고객 본인 확인: X-Customer-Token (POST /api/customer/login 또는 예약 응답으로 받음, 기본 60분)."""
+    return customers.read_token(x_customer_token)
+
+
+@app.post("/api/customer/login")
+def customer_login(body: CustomerLogin, db: Session = Depends(get_db)):
+    """휴대폰 번호 + 예약 비밀번호 → 고객 토큰. 5번 틀리면 10분 잠금."""
+    return customers.login(db, body.phone, body.pin)
+
+
 # ------------------------------------------------------------------ 고객: 예약
 @app.post("/api/reservations", status_code=202)
-def request_reservation(body: ReservationRequest, db: Session = Depends(get_db)):
-    """예약 요청: 선점 잠금 → LOCKED → 확정 메시지 발행. 202 응답 후 워커가 CONFIRMED로 확정."""
-    return services.request_reservation(db, body)
+def request_reservation(body: ReservationRequest, db: Session = Depends(get_db),
+                        x_customer_token: Optional[str] = Header(default=None)):
+    """예약 요청: 본인 확인(비밀번호 또는 고객 토큰) → 1인 한도 → 선점 잠금 → LOCKED → 확정 메시지 발행.
+    202 응답 후 워커가 CONFIRMED로 확정. 응답의 customer_token으로 진행 상태·취소를 확인합니다."""
+    if x_customer_token:
+        c = customers.by_token(db, x_customer_token)
+    else:
+        if not body.phone or not body.pin:
+            raise BookingError(400, "휴대폰 번호와 예약 비밀번호(숫자 4자리)를 입력하세요.", "PIN_REQUIRED")
+        c = customers.for_booking(db, body.phone, body.pin, body.customer_name)
+    body.phone = c.phone
+    # 같은 고객의 동시 요청을 한 줄로 세워 한도 검사가 새지 않게 (DynamoDB 조건부 쓰기, 로컬은 메모리 잠금)
+    lock, key = get_lock(), f"customer:{c.phone}"
+    token = lock.acquire(key, 10)
+    if token is None:
+        raise BookingError(409, "같은 번호로 다른 예약을 처리하는 중입니다. 잠시 후 다시 시도하세요.", "BUSY")
+    try:
+        customers.check_limits(db, c.phone, body.tee_time_id)
+        data = services.request_reservation(db, body)
+    finally:
+        lock.release(key, token)
+    return {**data, "customer_token": customers.issue_token(c)["token"]}
 
 
 @app.get("/api/reservations/{reservation_id}")
-def get_reservation(reservation_id: int, phone: str = Query(min_length=9, max_length=20),
-                    db: Session = Depends(get_db)):
-    """예약 상태 조회 (비동기 확정 진행 확인용 폴링). 본인 확인은 예약자 휴대폰 번호."""
-    return services.get_reservation(db, reservation_id, phone)
+def get_reservation(reservation_id: int, db: Session = Depends(get_db), me: dict = Depends(customer)):
+    """예약 상태 조회 (비동기 확정 진행 확인용 폴링). 본인 예약만."""
+    return services.get_reservation(db, reservation_id, me["phone"])
 
 
 @app.post("/api/reservations/{reservation_id}/confirm")
-def confirm_reservation(reservation_id: int, body: PhoneBody, db: Session = Depends(get_db)):
+def confirm_reservation(reservation_id: int, db: Session = Depends(get_db), me: dict = Depends(customer)):
     """수동 확정 (워커 장애 시 대체 경로): LOCKED → CONFIRMED."""
-    return services.confirm_reservation(db, reservation_id, body.phone)
+    return services.confirm_reservation(db, reservation_id, me["phone"])
 
 
 @app.post("/api/reservations/{reservation_id}/cancel")
-def cancel_reservation(reservation_id: int, body: PhoneBody, db: Session = Depends(get_db)):
-    """예약 취소: LOCKED/CONFIRMED → CANCELLED."""
-    return services.cancel_reservation(db, reservation_id, body.phone)
+def cancel_reservation(reservation_id: int, db: Session = Depends(get_db), me: dict = Depends(customer)):
+    """예약 취소: LOCKED/CONFIRMED → CANCELLED (기한이 지나면 위약금). 빈 티는 대기 1순위에게."""
+    return services.cancel_reservation(db, reservation_id, me["phone"])
 
 
 @app.get("/api/reservations")
-def my_reservations(phone: str = Query(min_length=9, max_length=20), db: Session = Depends(get_db)):
-    return services.list_reservations(db, phone=phone)
+def my_reservations(db: Session = Depends(get_db), me: dict = Depends(customer)):
+    return services.list_reservations(db, phone=me["phone"])
+
+
+# ------------------------------------------------------------------ 고객: 대기 예약
+@app.post("/api/waitlist", status_code=201)
+def join_waitlist(body: WaitlistRequest, db: Session = Depends(get_db), x_customer_token: Optional[str] = Header(default=None)):
+    """예약이 찬 티타임에 대기. 취소가 나면 1순위에게 문자 + 우선 예약 시간."""
+    c = customers.by_token(db, x_customer_token)
+    customers.check_limits(db, c.phone, body.tee_time_id)  # 예약 못 할 대기는 처음부터 막음
+    return waitlist.join(db, c.phone, c.name, body.tee_time_id, body.players)
+
+
+@app.get("/api/waitlist")
+def my_waitlist(db: Session = Depends(get_db), me: dict = Depends(customer)):
+    return waitlist.list_for(db, me["phone"])
+
+
+@app.post("/api/waitlist/{waitlist_id}/cancel")
+def cancel_waitlist(waitlist_id: int, db: Session = Depends(get_db), me: dict = Depends(customer)):
+    return waitlist.cancel(db, me["phone"], waitlist_id)
 
 
 # ------------------------------------------------------------------ 고객: 스코어카드
 @app.post("/api/scorecards/upload-url", status_code=201)
-def scorecard_upload_url(body: ScorecardUploadRequest, db: Session = Depends(get_db)):
+def scorecard_upload_url(body: ScorecardUploadRequest, db: Session = Depends(get_db), me: dict = Depends(customer)):
     """S3 Presigned POST 발급. 브라우저가 S3에 직접 업로드 → S3 이벤트 → score_ocr_worker."""
-    return services.create_scorecard_upload(db, body.phone, body.reservation_id, body.filename,
+    return services.create_scorecard_upload(db, me["phone"], body.reservation_id, body.filename,
                                             body.content_type, body.size)
 
 
@@ -154,22 +206,22 @@ def local_s3_upload(key: str = Form(...), content_type: str = Form(..., alias="C
 
 
 @app.post("/api/scorecards", status_code=201)
-def upload_scorecard(phone: str = Form(...), reservation_id: Optional[int] = Form(None),
-                     file: UploadFile = File(...), db: Session = Depends(get_db)):
+def upload_scorecard(reservation_id: Optional[int] = Form(None), file: UploadFile = File(...),
+                     db: Session = Depends(get_db), me: dict = Depends(customer)):
     """서버 경유 업로드 (호환용, 동기 처리)."""
     data = file.file.read(settings.MAX_UPLOAD_MB * 1024 * 1024 + 1)
-    return services.upload_scorecard(db, phone, reservation_id, file.filename or "scorecard",
+    return services.upload_scorecard(db, me["phone"], reservation_id, file.filename or "scorecard",
                                      file.content_type or "", data)
 
 
 @app.get("/api/scorecards/{scorecard_id}")
-def get_scorecard(scorecard_id: int, phone: str = Query(min_length=9, max_length=20), db: Session = Depends(get_db)):
-    return services.get_scorecard(db, scorecard_id, phone)
+def get_scorecard(scorecard_id: int, db: Session = Depends(get_db), me: dict = Depends(customer)):
+    return services.get_scorecard(db, scorecard_id, me["phone"])
 
 
 @app.get("/api/scorecards")
-def my_scorecards(phone: str = Query(min_length=9, max_length=20), db: Session = Depends(get_db)):
-    return services.list_scorecards(db, phone)
+def my_scorecards(db: Session = Depends(get_db), me: dict = Depends(customer)):
+    return services.list_scorecards(db, me["phone"])
 
 
 # ------------------------------------------------------------------ 직원 로그인
@@ -219,26 +271,35 @@ def admin_complete(reservation_id: int, db: Session = Depends(get_db), _s: dict 
 
 
 @app.post("/api/admin/reservations/{reservation_id}/undo-check-in")
-def admin_undo_check_in(reservation_id: int, db: Session = Depends(get_db), _s: dict = auth.require(*auth.FRONT)):
+def admin_undo_check_in(reservation_id: int, db: Session = Depends(get_db), staff: dict = auth.require(*auth.FRONT)):
     """내장 취소: CHECKED_IN → CONFIRMED (락커·카트·캐디 반납, 자동 전표 삭제). 부대 매출·결제가 있으면 거절."""
-    return frontdesk.undo_check_in(db, reservation_id)
+    frontdesk.undo_check_in(db, reservation_id)
+    frontdesk.audit(db, staff, "UNDO_CHECK_IN", reservation_id, detail="락커·카트·캐디 반납, 그린피·카트비 전표 삭제")
+    return frontdesk.reservation_detail(db, reservation_id)
 
 
 @app.post("/api/admin/reservations/{reservation_id}/undo-complete")
-def admin_undo_complete(reservation_id: int, db: Session = Depends(get_db), _s: dict = auth.require(*auth.MANAGER)):
+def admin_undo_complete(reservation_id: int, db: Session = Depends(get_db), staff: dict = auth.require(*auth.MANAGER)):
     """퇴장 취소(지배인): COMPLETED → CHECKED_IN. 일 마감 전만."""
-    return frontdesk.undo_complete(db, reservation_id)
+    frontdesk.undo_complete(db, reservation_id)
+    frontdesk.audit(db, staff, "UNDO_COMPLETE", reservation_id, detail="퇴장 → 라운드 중")
+    return frontdesk.reservation_detail(db, reservation_id)
 
 
 @app.post("/api/admin/reservations/{reservation_id}/no-show")
-def admin_no_show(reservation_id: int, db: Session = Depends(get_db), _s: dict = auth.require(*auth.FRONT)):
-    return services.mark_no_show(db, reservation_id)
+def admin_no_show(reservation_id: int, db: Session = Depends(get_db), staff: dict = auth.require(*auth.FRONT)):
+    data = services.mark_no_show(db, reservation_id)
+    frontdesk.audit(db, staff, "NO_SHOW", reservation_id, amount=data.get("penalty"), detail="노쇼 위약금 부과")
+    return data
 
 
 @app.post("/api/admin/reservations/{reservation_id}/undo-no-show")
-def admin_undo_no_show(reservation_id: int, db: Session = Depends(get_db), _s: dict = auth.require(*auth.MANAGER)):
+def admin_undo_no_show(reservation_id: int, db: Session = Depends(get_db), staff: dict = auth.require(*auth.MANAGER)):
     """노쇼 취소(지배인): NO_SHOW → CONFIRMED, 위약금 전표 취소. 늦게 온 팀은 이어서 체크인."""
-    return frontdesk.undo_no_show(db, reservation_id)
+    data = frontdesk.undo_no_show(db, reservation_id)
+    waived = sum(c["amount"] for c in data["charges"] if c["category"] == "PENALTY" and c["voided"])
+    frontdesk.audit(db, staff, "UNDO_NO_SHOW", reservation_id, amount=waived, detail="노쇼 위약금 전표 취소")
+    return frontdesk.reservation_detail(db, reservation_id)
 
 
 @app.post("/api/admin/reservations/{reservation_id}/cancel")
@@ -248,14 +309,25 @@ def admin_cancel(reservation_id: int, body: Optional[AdminCancelRequest] = None,
     waive = bool(body and body.waive_penalty)
     if waive and staff["role"] != "MANAGER":
         raise BookingError(403, "위약금 면제는 지배인 권한입니다.", "FORBIDDEN")
-    return services.cancel_reservation(db, reservation_id, None, by_admin=True, waive=waive)
+    preview = services.cancel_penalty(services._get_reservation(db, reservation_id))
+    data = services.cancel_reservation(db, reservation_id, None, by_admin=True, waive=waive)
+    if waive and preview["amount"]:
+        frontdesk.audit(db, staff, "CANCEL_WAIVED", reservation_id, amount=preview["amount"],
+                        detail=f"{preview['label']} 위약금 면제")
+    else:
+        frontdesk.audit(db, staff, "CANCEL", reservation_id, amount=data.get("penalty") or None,
+                        detail=preview["label"] if data.get("penalty") else "위약금 없음")
+    return data
 
 
 @app.post("/api/admin/reservations/{reservation_id}/move")
 def admin_move(reservation_id: int, body: MoveRequest, db: Session = Depends(get_db),
-               _s: dict = auth.require(*auth.FRONT)):
-    """티 이동: 빈 티로 옮기고 원래 티는 다시 판매 가능."""
-    return frontdesk.move_tee(db, reservation_id, body.tee_time_id)
+               staff: dict = auth.require(*auth.FRONT)):
+    """티 이동: 빈 티로 옮기고 원래 티는 다시 판매 가능 (대기가 있으면 대기 1순위에게)."""
+    before = services._get_reservation(db, reservation_id).tee_time.tee_off
+    data = frontdesk.move_tee(db, reservation_id, body.tee_time_id)
+    frontdesk.audit(db, staff, "MOVE_TEE", reservation_id, detail=f"{before} → {data['tee_off']} {data['route']}")
+    return frontdesk.reservation_detail(db, reservation_id)
 
 
 # ------------------------------------------------------------------ 관리자: 프런트·POS·정산
@@ -311,9 +383,12 @@ def admin_arrive(reservation_id: int, member_id: int, db: Session = Depends(get_
 
 @app.post("/api/admin/reservations/{reservation_id}/members/{member_id}/cancel-arrival")
 def admin_cancel_arrival(reservation_id: int, member_id: int, db: Session = Depends(get_db),
-                         _s: dict = auth.require(*auth.FRONT)):
+                         staff: dict = auth.require(*auth.FRONT)):
     """팀원 도착 취소 (락커 반납). 마지막 도착자면 팀 내장 취소."""
-    return frontdesk.cancel_arrival(db, reservation_id, member_id)
+    data = frontdesk.cancel_arrival(db, reservation_id, member_id)
+    name = next((m["name"] for m in data["members"] if m["id"] == member_id), str(member_id))
+    frontdesk.audit(db, staff, "CANCEL_ARRIVAL", reservation_id, detail=f"{name} 도착 취소 (락커 반납)")
+    return frontdesk.reservation_detail(db, reservation_id)
 
 
 @app.post("/api/admin/reservations/{reservation_id}/assign")
@@ -347,7 +422,12 @@ def admin_add_charge(reservation_id: int, body: ChargeRequest, db: Session = Dep
 @app.post("/api/admin/charges/{charge_id}/void")
 def admin_void_charge(charge_id: int, db: Session = Depends(get_db), staff: dict = auth.require(*auth.ALL)):
     """전표 취소 (그늘집 권한은 본인 입력 전표만)."""
-    return frontdesk.void_charge(db, charge_id, staff)
+    c = db.get(Charge, charge_id)
+    info = (c.reservation_id, c.amount, c.item) if c else None
+    data = frontdesk.void_charge(db, charge_id, staff)
+    if info:
+        frontdesk.audit(db, staff, "VOID_CHARGE", info[0], amount=info[1], detail=info[2])
+    return frontdesk.reservation_detail(db, data["id"])
 
 
 @app.post("/api/admin/reservations/{reservation_id}/payments", status_code=201)
@@ -368,9 +448,15 @@ def admin_split_payment(reservation_id: int, body: SplitRequest, db: Session = D
 
 
 @app.post("/api/admin/payments/{payment_id}/void")
-def admin_void_payment(payment_id: int, db: Session = Depends(get_db), _s: dict = auth.require(*auth.MANAGER)):
+def admin_void_payment(payment_id: int, db: Session = Depends(get_db), staff: dict = auth.require(*auth.MANAGER)):
     """결제 취소(환불): 지배인 권한."""
-    return frontdesk.void_payment(db, payment_id)
+    p = db.get(Payment, payment_id)
+    info = (p.reservation_id, p.amount, p.method, p.approval_no) if p else None
+    data = frontdesk.void_payment(db, payment_id)
+    if info:
+        frontdesk.audit(db, staff, "VOID_PAYMENT", info[0], amount=info[1],
+                        detail=f"{info[2]}" + (f" 승인 {info[3]}" if info[3] else ""))
+    return frontdesk.reservation_detail(db, data["id"])
 
 
 @app.get("/api/admin/reservations/{reservation_id}/receipt")
@@ -388,15 +474,36 @@ def admin_daily_settlement(play_date: date = Query(default_factory=date.today), 
 
 
 @app.post("/api/admin/settlement/close")
-def admin_close_day(body: CloseRequest, db: Session = Depends(get_db), _s: dict = auth.require(*auth.MANAGER)):
-    """일 마감 (라운드 중인 팀이 없어야 함, 지배인 권한). 마감 후 해당 영업일 전표·수납 잠금."""
-    return frontdesk.close_day(db, body.play_date)
+def admin_close_day(body: CloseRequest, db: Session = Depends(get_db), staff: dict = auth.require(*auth.MANAGER)):
+    """일 마감 (라운드 중인 팀이 없어야 함, 지배인 권한). 마감 후 해당 영업일 전표·수납 잠금, 보고서는 S3에 저장."""
+    data = frontdesk.close_day(db, body.play_date)
+    frontdesk.audit(db, staff, "CLOSE_DAY", play_date=body.play_date, amount=data["sales_total"],
+                    detail=f"매출 {data['sales_total']:,} · 수납 {data['collected_total']:,} · 미수 {data['outstanding']:,}")
+    return data
 
 
 @app.post("/api/admin/settlement/reopen")
-def admin_reopen_day(body: CloseRequest, db: Session = Depends(get_db), _s: dict = auth.require(*auth.MANAGER)):
+def admin_reopen_day(body: CloseRequest, db: Session = Depends(get_db), staff: dict = auth.require(*auth.MANAGER)):
     """일 마감 취소 (지배인): 마감 후 발견한 오류를 고칠 수 있게 마감을 풂. 고친 뒤 다시 마감."""
-    return frontdesk.reopen_day(db, body.play_date)
+    data = frontdesk.reopen_day(db, body.play_date)
+    frontdesk.audit(db, staff, "REOPEN_DAY", play_date=body.play_date, detail="마감 취소 (수정 후 재마감 필요)")
+    return data
+
+
+@app.get("/api/admin/audit")
+def admin_audit(play_date: Optional[date] = None, reservation_id: Optional[int] = None,
+                limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db),
+                _s: dict = auth.require(*auth.MANAGER)):
+    """직원 작업 기록 (지배인): 환불·취소·면제·마감 등 돈과 상태를 되돌린 작업."""
+    return frontdesk.audit_list(db, play_date, reservation_id, limit)
+
+
+@app.post("/api/admin/customers/pin")
+def admin_customer_pin(body: CustomerPinReset, db: Session = Depends(get_db), staff: dict = auth.require(*auth.FRONT)):
+    """고객 예약 비밀번호 설정·재설정 (프런트가 본인 확인 후). 잠금도 풀림."""
+    data = customers.set_pin_by_staff(db, body.phone, body.pin, body.name)
+    frontdesk.audit(db, staff, "CUSTOMER_PIN", reservation_id=body.reservation_id, detail=f"{data['phone']} 비밀번호 {'설정' if data['created'] else '재설정'}")
+    return data
 
 
 @app.get("/api/admin/stats")
@@ -407,7 +514,7 @@ def admin_stats(date_from: Optional[date] = None, date_to: Optional[date] = None
 
 
 @app.get("/api/admin/notifications")
-def admin_notifications(limit: int = Query(default=30, ge=1, le=100), db: Session = Depends(get_db),
+def admin_notifications(limit: int = Query(default=30, ge=1, le=500), db: Session = Depends(get_db),
                         _s: dict = auth.require(*auth.ALL)):
     return services.list_notifications(db, limit)
 

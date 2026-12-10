@@ -119,6 +119,7 @@
         <button class="purple need-manager" id="btn-close">일 마감 (지배인)</button>
         <button class="secondary need-manager" id="btn-reopen" hidden>마감 취소 (지배인)</button>
         <span class="muted" id="close-hint"></span>
+        <span id="settle-report" style="margin-left:auto"></span>
       </div>
     </section>
     <div class="grid-2e">
@@ -131,6 +132,12 @@
       <section class="card"><h2>라운드 중 (퇴장 정산 대기)</h2><div class="table-wrap" style="max-height:300px"><table class="compact"><tbody id="settle-playing"></tbody></table></div></section>
       <section class="card"><h2>미수금</h2><div class="table-wrap" style="max-height:300px"><table class="compact"><tbody id="settle-recv"></tbody></table></div></section>
     </div>
+    <section class="card need-manager">
+      <h2>직원 작업 기록 <small>취소·환불·면제·마감처럼 돈과 상태를 되돌린 작업 (지배인만 조회)</small></h2>
+      <div class="table-wrap" style="max-height:320px"><table class="compact">
+        <thead><tr><th>시각</th><th>직원</th><th>작업</th><th>예약</th><th class="num">금액</th><th>내용</th></tr></thead>
+        <tbody id="settle-audit"></tbody></table></div>
+    </section>
   </div>
 
   <!-- ============ 매출통계 · 티오픈 ============ -->
@@ -253,6 +260,7 @@ const SHEET_LABEL = { AVAILABLE: "빈 티", LOCKED: "선점 중", CONFIRMED: "�
 const ROLE = () => (AUTH.staff || {}).role;
 const CAN_FRONT = () => ["MANAGER", "FRONT"].includes(ROLE());
 const IS_MANAGER = () => ROLE() === "MANAGER";
+const ROLE_LABEL = { MANAGER: "지배인", FRONT: "프런트", POS: "그늘집·식당" };
 const typeOpts = sel => Object.entries(META.member_types).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
 const memberFee = (base, t) => { const f = (META.member_type_fixed || {})[t]; if (f != null) return f; const r = META.member_type_rates[t] ?? 1; return r === 1 ? base : Math.round(base * r / 1000) * 1000; };
 
@@ -346,9 +354,9 @@ async function loadSheet() {
         const st = cell.reservation_status || cell.status;
         const arrived = cell.reservation_status === "CHECKED_IN" && cell.arrived < cell.players ? ` · 도착 ${cell.arrived}/${cell.players}` : "";
         const body = cell.reservation_id
-          ? `<div class="nm">${esc(cell.booker)} 외 ${cell.players - 1}명 ${cell.balance > 0 ? `<span class="due-flag">미정산</span>` : ""}${cell.joinable ? `<span class="join-flag">조인 ${4 - cell.players}</span>` : ""}</div>
+          ? `<div class="nm">${esc(cell.booker)} 외 ${cell.players - 1}명 ${cell.balance > 0 ? `<span class="due-flag">미정산</span>` : ""}${cell.joinable ? `<span class="join-flag">조인 ${4 - cell.players}</span>` : ""}${cell.waitlist ? `<span class="wait-flag" title="이 티에 대기 중인 고객">대기 ${cell.waitlist}</span>` : ""}</div>
              <div class="sub">${esc(SHEET_LABEL[st] || st)}${arrived}${cell.cart_no ? ` · 카트 ${cell.cart_no}` : ""}${cell.caddie ? ` · 캐디 ${esc(cell.caddie)}` : ""} · ${esc(cell.members.slice(1).join(", "))}</div>`
-          : `<div class="sub">${cell.is_past ? "마감" : `${esc(cell.fee_label)} ${manwon(cell.price_per_player)}`}</div>`;
+          : `<div class="sub">${cell.is_past ? "마감" : cell.offered_until ? `<span class="wait-flag">대기자 우선 ~${esc(cell.offered_until.slice(11, 16))}</span>${cell.waitlist > 1 ? ` 대기 ${cell.waitlist}` : ""}` : `${esc(cell.fee_label)} ${manwon(cell.price_per_player)}`}</div>`;
         const target = MOVE && !cell.reservation_id && st === "AVAILABLE" ? "move-target" : "";
         html += `<td class="cell c-${st} ${cell.is_past ? "past" : ""} ${target}" data-rid="${cell.reservation_id || ""}" data-tid="${cell.tee_time_id}" data-past="${cell.is_past}" data-label="${esc(k.route)} ${row.tee_off}">${body}</td>`;
       }
@@ -459,6 +467,9 @@ function renderDetail() {
   </section>
 
   <section class="card" id="pay-panel-wrap"></section>
+  ${d.phone ? `<div class="row muted" style="margin:-4px 0 10px;gap:8px">온라인 예약 비밀번호:
+    ${d.online_pin && d.online_pin.has_pin ? (d.online_pin.locked ? `<span class="badge s-NO_SHOW">5회 틀려 잠김</span>` : `<span class="badge s-CONFIRMED">설정됨</span>`) : `<span class="badge">없음 (전화 예약)</span>`}
+    ${CAN_FRONT() ? `<button class="sm secondary" id="dr-pin" title="본인 확인(이름·휴대폰) 후 고객이 불러 준 숫자 4자리로 설정">${d.online_pin && d.online_pin.has_pin ? "비밀번호 재설정 · 잠금 해제" : "비밀번호 만들어 주기"}</button>` : ""}</div>` : ""}
 
   <section class="card">
     <h2>팀원 · 개인별 정산 <small>이름·연락처·구분은 고치면 바로 저장 · 도착 버튼 = 개인 체크인(락커 배정)</small></h2>
@@ -520,13 +531,24 @@ function renderDetail() {
           <td>${!p.voided && d.status !== "COMPLETED" && !d.day_closed && IS_MANAGER() ? `<button class="sm secondary" data-void-pay="${p.id}">취소</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">결제 없음</td></tr>`}</tbody>
       </table>
     </section>
-  </div>`;
+  </div>
+  ${d.history && d.history.length ? `<section class="card"><h2>처리 기록 <small>이 팀에 대한 취소·환불·이동 등 직원 작업</small></h2>
+    <table class="compact"><tbody>${d.history.map(a => `<tr><td class="nowrap muted">${esc(a.at.slice(5, 16).replace("T", " "))}</td><td>${esc(a.staff)}</td><td>${esc(a.label)}</td>
+      <td class="num money">${a.amount ? won(a.amount) : ""}</td><td class="muted">${esc(a.detail || "")}</td></tr>`).join("")}</tbody></table></section>` : ""}`;
   renderPayPanel();
 
   // 이벤트
   const body = $("dr-body");
   body.querySelectorAll("button[data-act]").forEach(b => b.onclick = () => doAction(b.dataset.act));
   if ($("dr-move")) $("dr-move").onclick = startMove;
+  if ($("dr-pin")) $("dr-pin").onclick = async () => {
+    const pin = prompt(`${d.customer_name} (${d.phone}) 고객의 예약 비밀번호\n본인 확인 후 고객이 불러 준 숫자 4자리를 입력하세요.`);
+    if (pin === null) return;
+    if (!/^\d{4}$/.test(pin.trim())) return toast("숫자 4자리를 입력하세요.", "error");
+    try { await api("/api/admin/customers/pin", { method: "POST", body: { phone: d.phone, pin: pin.trim(), name: d.customer_name, reservation_id: d.id } });
+          toast("고객 비밀번호를 설정했습니다 (잠금 해제).", "success"); openDetail(d.id); }
+    catch (e) { toast(e.message, "error"); }
+  };
   const assign = payload => mutate(`/api/admin/reservations/${d.id}/assign`, payload, "배정을 저장했습니다.");
   $("dr-caddie").onchange = () => $("dr-caddie").value && assign({ caddie_id: Number($("dr-caddie").value) });
   $("dr-cart").onchange = () => $("dr-cart").value && assign({ cart_no: Number($("dr-cart").value) });
@@ -803,9 +825,23 @@ async function loadSettle() {
     $("btn-close").disabled = !s.closable;
     $("btn-close").hidden = s.closed;
     $("btn-reopen").hidden = !s.closed;
+    $("settle-report").innerHTML = s.report ? `<span class="muted">마감 보고서 (${META.pipeline && META.pipeline.storage === "s3" ? "Amazon S3 보관" : "로컬 보관"}):</span>
+      ${s.report.csv ? `<a class="btn-link" href="${absUrl(s.report.csv.url)}" target="_blank">CSV(엑셀)</a>` : ""}
+      ${s.report.json ? `<a class="btn-link" href="${absUrl(s.report.json.url)}" target="_blank">JSON</a>` : ""}` : "";
+    if (IS_MANAGER()) loadAudit();
     $("close-hint").textContent = s.closed ? "마감된 영업일은 전표·수납을 변경할 수 없습니다. 고칠 것이 있으면 지배인이 마감 취소 후 다시 마감하세요." :
       (s.still_playing.length ? `라운드 중인 ${s.still_playing.length}팀을 퇴장 정산해야 마감할 수 있습니다.` : "미수금은 마감 후에도 목록에 남습니다.");
   } catch (e) { toast(e.message, "error"); }
+}
+async function loadAudit() {
+  try {
+    const rows = await api(`/api/admin/audit?play_date=${BIZ()}&limit=200`);
+    $("settle-audit").innerHTML = rows.map(a => `<tr><td class="nowrap">${esc(a.at.slice(5, 16).replace("T", " "))}</td><td>${esc(a.staff)} <span class="muted">${esc(ROLE_LABEL[a.role] || a.role)}</span></td>
+      <td>${esc(a.label)}</td><td>${a.reservation_id ? `<a href="#" data-audit-r="${a.reservation_id}">#${a.reservation_id}</a>` : "-"}</td>
+      <td class="num money">${a.amount ? won(a.amount) : ""}</td><td class="muted">${esc(a.detail || "")}</td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">이 영업일에 기록된 작업이 없습니다.</td></tr>`;
+    document.querySelectorAll("#settle-audit [data-audit-r]").forEach(x => x.onclick = e => { e.preventDefault(); openDetail(x.dataset.auditR); });
+  } catch (e) { $("settle-audit").innerHTML = `<tr><td class="muted">${esc(e.message)}</td></tr>`; }
 }
 async function reopenDay() {
   if (!confirm(`${BIZ()} 일 마감을 취소할까요? 전표·수납을 고친 뒤 다시 마감하세요.`)) return;

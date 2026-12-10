@@ -13,9 +13,20 @@ const AUTH = {
   onExpired: null,   // 401 처리 콜백 (화면에서 로그인 창 표시)
 };
 
+// 고객 로그인 토큰 (휴대폰 번호 + 예약 비밀번호 → 60분). 예약 조회·취소·대기·스코어카드에 사용
+const CUSTOMER = {
+  get token() { return sessionStorage.getItem("customer_token"); },
+  get info() { try { return JSON.parse(sessionStorage.getItem("customer") || "null"); } catch { return null; } },
+  save(token, info) { sessionStorage.setItem("customer_token", token); if (info) sessionStorage.setItem("customer", JSON.stringify(info)); },
+  clear() { sessionStorage.removeItem("customer_token"); sessionStorage.removeItem("customer"); },
+  onExpired: null,
+};
+const CUSTOMER_PATHS = ["/api/reservations", "/api/waitlist", "/api/scorecards"];
+
 async function api(path, options = {}) {
   const opts = { ...options, headers: { ...(options.headers || {}) } };
   if (path.startsWith("/api/admin/") && AUTH.token) opts.headers.Authorization = `Bearer ${AUTH.token}`;
+  if (CUSTOMER_PATHS.some(p => path.startsWith(p)) && CUSTOMER.token && !opts.noCustomer) opts.headers["X-Customer-Token"] = CUSTOMER.token;
   if (opts.body && !(opts.body instanceof FormData) && typeof opts.body !== "string") {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(opts.body);
@@ -39,6 +50,8 @@ async function api(path, options = {}) {
     }
     const err = new Error(msg);
     err.status = res.status;
+    err.code = data && data.code;
+    if (err.code === "CUSTOMER_AUTH" && CUSTOMER.onExpired) CUSTOMER.onExpired(msg);
     if (res.status === 401 && path.startsWith("/api/admin/") && !path.endsWith("/login") && AUTH.onExpired) AUTH.onExpired(msg);
     throw err;
   }

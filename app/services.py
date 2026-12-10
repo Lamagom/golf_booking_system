@@ -192,6 +192,7 @@ def course_dict(c: Course) -> dict[str, Any]:
 
 def tee_time_dict(tt: TeeTime) -> dict[str, Any]:
     is_past = _starts_at(tt) <= datetime.now()
+    offered = bool(tt.offer_phone and tt.offer_until and tt.offer_until > datetime.now())
     return {
         "id": tt.id, "course_id": tt.course_id, "course_code": tt.course.code, "course_name": tt.course.name,
         "route": route_label(tt.course),
@@ -200,7 +201,11 @@ def tee_time_dict(tt: TeeTime) -> dict[str, Any]:
         "fee_label": tt.fee_label, "price_per_player": tt.price_per_player,
         "team_price": tt.price_per_player * settings.TEAM_SIZE, "status": tt.status,
         "hold_expires_at": _iso(tt.hold_expires_at), "is_past": is_past,
-        "bookable": tt.status == TS.AVAILABLE and not is_past,
+        "bookable": tt.status == TS.AVAILABLE and not is_past and not offered,
+        # 대기 예약: 우선권 제공 중이면 대기 1순위 고객만 예약 가능, 찬 티타임은 대기 신청 가능
+        "offered_until": _iso(tt.offer_until) if offered else None,
+        "waitlist_open": (offered or tt.status in (TS.LOCKED, TS.CONFIRMED))
+                         and _starts_at(tt) - timedelta(minutes=30) > datetime.now(),
     }
 
 
@@ -257,6 +262,11 @@ def get_meta(db: Session) -> dict[str, Any]:
             "min_players": settings.MIN_PLAYERS, "cart_fee_per_team": settings.CART_FEE_PER_TEAM,
             "caddie_fee_per_team": settings.CADDIE_FEE_PER_TEAM, "hold_minutes": settings.HOLD_MINUTES,
             "no_show_penalty_rate": settings.NO_SHOW_PENALTY_RATE, "demo_mode": settings.DEMO_MODE,
+            "limits": {"per_day": settings.LIMIT_PER_DAY, "weekend_per_month": settings.LIMIT_WEEKEND_PER_MONTH,
+                       "active_total": settings.LIMIT_ACTIVE_TOTAL},
+            "waitlist": {"per_tee": settings.WAITLIST_PER_TEE, "per_customer": settings.WAITLIST_PER_CUSTOMER,
+                         "offer_minutes": settings.WAITLIST_OFFER_MINUTES},
+            "pin": {"max_fails": settings.PIN_MAX_FAILS, "lock_minutes": settings.PIN_LOCK_MINUTES},
             "cancel_free_days": {"WEEKDAY": settings.CANCEL_FREE_DAYS_WEEKDAY,
                                  "WEEKEND": settings.CANCEL_FREE_DAYS_WEEKEND},
             "cancel_penalty_rates": {"early": settings.CANCEL_PENALTY_RATE_EARLY, "day_before": settings.CANCEL_PENALTY_RATES[1],
@@ -304,6 +314,10 @@ def release_expired_holds(db: Session) -> int:
         get_metrics().put("HoldExpired", len(expired))
         trace.emit("booking", "db", f"만료된 선점 {len(expired)}건 취소 → 티타임 반환 (LOCKED → AVAILABLE)",
                    ref=", ".join(f"예약 #{r.id}" for r in expired[:3]), status="reject")
+    from . import waitlist
+    for tid in {r.tee_time_id for r in expired}:
+        waitlist.offer_next(db, tid)          # 풀린 티를 대기 1순위에게
+    waitlist.expire_offers(db)                # 우선권 시간이 지난 대기 → 다음 대기자
     return len(expired)
 
 
@@ -527,24 +541,32 @@ def request_reservation(db: Session, req: "ReservationRequest") -> dict[str, Any
             if tt.status != TS.AVAILABLE:
                 trace.emit("booking", "db", "상태 확인 거절: 이미 예약된 티타임", ref=tt_ref, status="reject")
                 raise BookingError(409, "이미 예약된 티타임입니다.", "ALREADY_BOOKED")
+            phone = phones.normalize(getattr(req, "phone", None))
+            if tt.offer_phone and tt.offer_until and tt.offer_until > datetime.now() and tt.offer_phone != phone:
+                trace.emit("booking", "db", "거절: 대기 1순위 고객에게 우선 예약권 제공 중", ref=tt_ref, status="reject")
+                raise BookingError(409, f"대기 고객에게 우선 예약 기회를 드리는 중입니다 ({tt.offer_until:%H:%M}까지). "
+                                        "그 뒤에 다시 확인하세요.", "WAITLIST_OFFERED")
             hold_until = datetime.now() + timedelta(minutes=settings.HOLD_MINUTES)
             # ③ DB 2차 방어: 조건부 UPDATE (버전 비교)
             result = db.execute(
                 update(TeeTime)
                 .where(TeeTime.id == tt.id, TeeTime.status == TS.AVAILABLE, TeeTime.version == tt.version)
-                .values(status=TS.LOCKED, version=TeeTime.version + 1, hold_expires_at=hold_until)
+                .values(status=TS.LOCKED, version=TeeTime.version + 1, hold_expires_at=hold_until,
+                        offer_phone=None, offer_until=None)
                 .execution_options(synchronize_session=False)
             )
             if result.rowcount != 1:
                 db.rollback()
                 trace.emit("booking", "db", "조건부 UPDATE 거절 (버전 충돌)", ref=tt_ref, status="reject")
                 raise BookingError(409, "동시에 다른 예약이 먼저 처리되었습니다. (DB 조건부 업데이트)", "DB_CONFLICT")
-            phone = phones.normalize(getattr(req, "phone", None))
             r = Reservation(tee_time_id=tt.id, customer_name=req.customer_name.strip(), phone=phone,
                             players=req.players, status=RS.LOCKED, hold_expires_at=hold_until, hold_token=token,
                             **fees_for(tt.price_per_player, req.players))
             r.members = build_members(r.customer_name, getattr(req, "companions", None) or [], req.players, phone)
             db.add(r)
+            db.flush()
+            from . import waitlist
+            waitlist.mark_booked(db, tt.id, phone, r.id)   # 대기에서 온 예약이면 대기 완료
             db.commit()
             new_id, play_date = r.id, tt.play_date
             trace.emit("booking", "db", f"예약 #{new_id} 저장, 티타임 AVAILABLE → LOCKED (조건부 UPDATE)",
@@ -709,6 +731,7 @@ SUBJECTS = {
     "reservation.completed": (f"[{settings.CLUB_NAME_EN}] Round Completed", "라운드 완료"),
     "reservation.no_show": (f"[{settings.CLUB_NAME_EN}] No-Show Notice", "노쇼 처리"),
     "reservation.no_show_cancelled": (f"[{settings.CLUB_NAME_EN}] No-Show Cancelled", "노쇼 취소"),
+    "waitlist.offered": (f"[{settings.CLUB_NAME_EN}] Waitlist Tee Time Available", "대기 자리 남"),
     "reservation.reminder": (f"[{settings.CLUB_NAME_EN}] Tee Time Reminder", "전날 리마인드"),
     "scorecard.parsed": (f"[{settings.CLUB_NAME_EN}] Scorecard Result", "스코어카드 분석"),
 }
@@ -735,6 +758,9 @@ def _message(event: str, p: dict[str, Any]) -> str:
                 + " 스코어카드 사진을 올리면 자동으로 점수가 기록됩니다.")
     if event == "reservation.no_show":
         return f"{_slot(p)} 예약(#{p['id']})이 노쇼 처리되어 위약금 {p.get('penalty', 0):,}원이 부과됩니다."
+    if event == "waitlist.offered":
+        return (f"{p['customer_name']}님, 대기하신 {_slot(p)} 자리가 났습니다. {p['offer_until'][11:16]}까지 "
+                f"예약 화면 '내 예약 > 대기'에서 먼저 예약하실 수 있습니다. 시간이 지나면 다음 대기자에게 넘어갑니다.")
     if event == "reservation.no_show_cancelled":
         return f"{_slot(p)} 예약(#{p['id']})의 노쇼 처리가 취소되어 위약금이 부과되지 않습니다."
     if event == "reservation.reminder":
@@ -850,6 +876,10 @@ def handle_event(db: Session, topic: str, payload: dict[str, Any]) -> dict[str, 
         return process_booking_requested(db, payload)
     if topic in SUBJECTS:
         notify(db, topic, payload)
+        if topic == "reservation.cancelled" and payload.get("tee_time_id"):
+            from . import waitlist
+            offered = waitlist.offer_next(db, payload["tee_time_id"], publish=False)   # 빈 티 → 대기 1순위
+            return {"notified": topic, "waitlist_offered": bool(offered)}
         return {"notified": topic}
     if topic == "scorecard.uploaded":  # 로컬에서 S3 이벤트를 흉내 낸 메시지
         return process_scorecard_object(db, payload["key"])
@@ -963,7 +993,9 @@ def batch_auto_no_show(db: Session) -> dict[str, Any]:
 
 
 def batch_release_holds(db: Session) -> dict[str, Any]:
-    return {"task": "release_holds", "released": release_expired_holds(db)}
+    from . import waitlist
+    released = release_expired_holds(db)        # 만료 선점 반환 + 대기 우선권 만료 처리까지 함께
+    return {"task": "release_holds", "released": released, "waitlist_expired": waitlist.expire_offers(db)}
 
 
 BATCH_TASKS = {
@@ -975,7 +1007,8 @@ BATCH_TASKS = {
 
 
 def _batch_summary(result: dict[str, Any]) -> str:
-    names = {"created": "새 티타임", "sent": "리마인드 문자", "no_show": "자동 노쇼", "released": "만료 선점 반환"}
+    names = {"created": "새 티타임", "sent": "리마인드 문자", "no_show": "자동 노쇼", "released": "만료 선점 반환",
+             "waitlist_expired": "대기 우선권 만료"}
     return ", ".join(f"{names[k]} {v}건" for k, v in result.items() if k in names) or "완료"
 
 

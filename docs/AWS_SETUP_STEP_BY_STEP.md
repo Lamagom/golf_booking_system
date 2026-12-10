@@ -464,7 +464,7 @@ Beanstalk가 만든 ALB·대상 그룹·Auto Scaling 그룹을 찾아:
 
 ### 14-1. 자동 검사 (CloudShell)
 ```bash
-python3 tests/smoke_test.py https://<CF 도메인> --image docs/sample_scorecard.png   # → "전체 58개 검사 통과"
+python3 tests/smoke_test.py https://<CF 도메인> --image docs/sample_scorecard.png   # → "전체 66개 검사 통과"
 python3 load_test.py https://<CF 도메인>                                           # → 성공 1건 / 거절 9건, 처리 서버 2대
 ```
 
@@ -637,4 +637,4 @@ nano deploy/aws/demo.env      # OPS_INSTANCE_ID(golf-ops), CF_DISTRIBUTION_ID(Cl
 | `front` / `2222` | 프런트 | 예약·체크인·정산·전표 |
 | `pos` / `3333` | 그늘집 | 태블릿 POS 전표 (본인 전표만 취소) |
 
-고객 예약 화면 시연 번호: `010-1234-5678`
+고객 예약 화면 시연 고객: `010-1234-5678` / 예약 비밀번호 `1234`

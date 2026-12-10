@@ -11,6 +11,7 @@
     opt = opt || {};
     var h = { 'Content-Type': 'application/json' };
     if (TOKEN) h.Authorization = 'Bearer ' + TOKEN;
+    if (opt.customer) h['X-Customer-Token'] = opt.customer;     // customer token (booking PIN login)
     var t0 = performance.now();
     var r = await fetch(path, { method: opt.method || 'GET', headers: h, body: opt.body ? JSON.stringify(opt.body) : undefined, cache: 'no-store' });
     var ms = performance.now() - t0, data = null;
@@ -114,7 +115,7 @@
     }).join('');
   }
 
-  var REASON = { LOCK_CONFLICT: 'DynamoDB 조건부 쓰기 거절 (이미 선점됨)', ALREADY_BOOKED: 'RDS: 이미 예약됨', DB_CONFLICT: 'RDS 조건부 UPDATE 실패', BUSY: '처리 중' };
+  var REASON = { LOCK_CONFLICT: 'DynamoDB 조건부 쓰기 거절 (이미 선점됨)', ALREADY_BOOKED: 'RDS: 이미 예약됨', DB_CONFLICT: 'RDS 조건부 UPDATE 실패', BUSY: '처리 중', LIMIT_DAY: '1인 하루 1팀 한도', WAITLIST_OFFERED: '대기자 우선 예약 중' };
   async function sceneRace(out) {
     var tt = await pickTee();
     out.innerHTML = '<div class="kv">대상 티타임 #' + tt.id + ' · ' + esc(tt.play_date) + ' ' + esc(tt.part_name || '') + ' ' + esc(tt.route || tt.course_code || '') + ' <b>' + esc(tt.tee_off) + '</b></div>' +
@@ -123,14 +124,14 @@
     var stamp = Date.now() % 10000, t0 = performance.now();
     var jobs = [];
     for (var i = 0; i < 10; i++) (function (i) {
-      var body = { tee_time_id: tt.id, customer_name: '고객' + String(i + 1).padStart(2, '0'), phone: '010-7' + String(stamp).padStart(3, '0').slice(-3) + '-' + String(i + 1).padStart(4, '0'), players: 4 };
+      var body = { tee_time_id: tt.id, customer_name: '고객' + String(i + 1).padStart(2, '0'), phone: '010-7' + String(stamp).padStart(3, '0').slice(-3) + '-' + String(i + 1).padStart(4, '0'), pin: '1234', players: 4 };
       jobs.push(api('/api/reservations', { method: 'POST', body: body }).then(function (r) { r.body = body; return r; }));
     })(i);
     var winner = null, ok = 0, no = 0;
     jobs.forEach(function (p) {
       p.then(function (r) {
         var good = r.status === 202, d = r.data || {};
-        if (good) { winner = { id: d.id, phone: r.body.phone, at: performance.now() }; ok++; } else no++;
+        if (good) { winner = { id: d.id, token: d.customer_token, at: performance.now() }; ok++; } else no++;
         var tr = document.createElement('tr'); tr.className = good ? 'ok' : 'warn';
         tr.innerHTML = '<td>' + esc(r.body.customer_name) + '</td><td>' + r.status + '</td><td>' +
           (good ? '✅ 선점 성공 → 예약 #' + d.id + ' ' + esc(d.status) : '⛔ ' + esc(REASON[d.code] || d.detail || d.code || '거절')) +
@@ -143,7 +144,7 @@
     if (!winner) return;
     var last = null, start = performance.now();
     while (performance.now() - start < 30000) {
-      var r = await api('/api/reservations/' + winner.id + '?phone=' + encodeURIComponent(winner.phone));
+      var r = await api('/api/reservations/' + winner.id, { customer: winner.token });
       var st = (r.data || {}).status;
       if (st !== last) {
         var sec = ((performance.now() - t0) / 1000).toFixed(2);
@@ -157,7 +158,9 @@
   }
 
   async function sceneOcr(out) {
-    var phone = CFG.PHONE;
+    var lg = await api('/api/customer/login', { method: 'POST', body: { phone: CFG.PHONE, pin: CFG.PIN || '1234' } });
+    if (!lg.ok) throw new Error('시연 고객 로그인 실패: ' + ((lg.data || {}).detail || lg.status));
+    var ctok = lg.data.token;
     var labels = ['업로드 허가 URL 발급 (API 서버 → S3 Presigned POST)', '브라우저 → Amazon S3 직접 업로드', 'S3 이벤트 → λ score_ocr_worker → Rekognition', '점수 RDS 저장 + SNS 문자'];
     var st = ['run', 'wait', 'wait', 'wait'];
     var render = function (extra) {
@@ -166,7 +169,7 @@
     render();
     var t0 = performance.now();
     var blob = await (await fetch('assets/img/sample_scorecard.png')).blob();
-    var res = await api('/api/scorecards/upload-url', { method: 'POST', body: { phone: phone, reservation_id: null, filename: 'sample_scorecard.png', content_type: 'image/png', size: blob.size } });
+    var res = await api('/api/scorecards/upload-url', { method: 'POST', customer: ctok, body: { reservation_id: null, filename: 'sample_scorecard.png', content_type: 'image/png', size: blob.size } });
     if (!res.ok) throw new Error('업로드 URL 발급 실패: ' + ((res.data || {}).detail || res.status));
     st = ['done', 'run', 'wait', 'wait']; render();
     var fd = new FormData();
@@ -178,7 +181,7 @@
     var id = res.data.scorecard.id;
     for (var i = 0; i < 90; i++) {
       await sleep(1000);
-      var s = (await api('/api/scorecards/' + id + '?phone=' + encodeURIComponent(phone))).data || {};
+      var s = (await api('/api/scorecards/' + id, { customer: ctok })).data || {};
       if (['UPLOADING', 'PROCESSING'].indexOf(s.ocr_status) < 0) {
         var p = s.parsed || {}, holes = p.holes || [], failed = s.ocr_status === 'FAILED';
         st = ['done', 'done', failed ? 'fail' : 'done', failed ? 'wait' : 'done'];
@@ -194,7 +197,7 @@
   async function sceneDlq(out) {
     var tt = await pickTee();
     var phone = '010-7999-' + String(Date.now() % 10000).padStart(4, '0');
-    var r = await api('/api/reservations', { method: 'POST', body: { tee_time_id: tt.id, customer_name: 'DLQ-TEST', phone: phone, players: 4 } });
+    var r = await api('/api/reservations', { method: 'POST', body: { tee_time_id: tt.id, customer_name: 'DLQ-TEST', phone: phone, pin: '1234', players: 4 } });
     if (r.status !== 202) throw new Error('예약 요청 실패: ' + ((r.data || {}).detail || r.status));
     var id = r.data.id, t0 = performance.now();
     var sys0 = await api('/api/admin/system'), dlq0 = dlqCount(sys0.data);
