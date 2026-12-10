@@ -17,6 +17,7 @@
       el.classList.toggle('past', k < cur);
     });
     countUp(slides[cur]);
+    document.dispatchEvent(new CustomEvent('slidechange', { detail: slides[cur] }));
     slides.forEach(function (el, k) {
       if (k !== cur) el.querySelectorAll('video').forEach(function (v) { v.pause(); });
     });
@@ -31,7 +32,7 @@
   // Staggered entrance order per slide.
   var SEL = '.cover-body > *, h2, .pain li, .goal, .shots figure, .arch, .caption, .pipe, .flow span,' +
     ' .video-wrap, .scenes li, .cols > figure, .stack figure, .svc .g, .svc p, .kpis div, ul.plain li, .sum p,' +
-    ' .cols > div > h3, .qa p, .grid4 figure';
+    ' .cols > div > h3, .qa p, .grid4 figure, .li-grid > div, .live-status, .lv-left, .say';
   slides.forEach(function (sl) {
     var t = 0.15;
     sl.querySelectorAll(SEL).forEach(function (el) {
@@ -91,6 +92,7 @@
   });
 
   document.addEventListener('keydown', function (e) {
+    if (/^(BUTTON|INPUT|SELECT|TEXTAREA|A)$/.test(e.target.tagName) && (e.key === ' ' || e.key === 'Enter')) return;
     if (e.target.tagName === 'VIDEO' && (e.key === ' ' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
     var k = e.key;
     if (k === 'ArrowRight' || k === 'PageDown' || k === ' ' || k === 'Enter') { show(cur + 1); e.preventDefault(); }

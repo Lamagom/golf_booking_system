@@ -125,7 +125,7 @@ print(f"{B}결과: {color}성공 {ok}건{X}{B} / 거절 {rejected}건{X}" + (f" 
 servers = {}
 for r in results:
     servers[r["server"]] = servers.get(r["server"], 0) + 1
-print(f"{D}처리 서버 분포 (ALB → Elastic Beanstalk): "
+print(f"{D}처리 서버 분포 (Elastic Beanstalk 인스턴스): "
       + ", ".join(f"{k} {v}건" for k, v in sorted(servers.items())) + X)
 if len(servers) > 1:
     print(f"{G}서버 {len(servers)}대가 나눠 받았는데도 1건만 성공 → 잠금이 서버 밖(DynamoDB·RDS)에 있어 정확합니다.{X}")
@@ -142,7 +142,7 @@ while time.time() - t0 < args.watch:
     if status != last:
         mark = {"LOCKED": Y + ("🔒 LOCKED (DynamoDB 선점 + RDS 임시 확보, SQS 대기)" if AWS_QUEUE
                                else "🔒 LOCKED (선점 + DB 임시 확보, 로컬 큐 대기)"),
-                "CONFIRMED": G + ("✅ CONFIRMED (Lambda booking_worker가 RDS에 확정 저장, SNS 메일 발송)" if AWS_QUEUE
+                "CONFIRMED": G + ("✅ CONFIRMED (Lambda booking_worker가 RDS에 확정 저장, SNS 확정 문자 발행)" if AWS_QUEUE
                                   else "✅ CONFIRMED (로컬 워커가 확정, 알림 로그 기록)"),
                 "CANCELLED": R + "❌ CANCELLED"}.get(status, status)
         print(f"  {datetime.now():%H:%M:%S}  +{time.time() - t0:5.1f}s  {mark}{X}")

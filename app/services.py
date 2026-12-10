@@ -991,7 +991,8 @@ def run_batch(db: Session, task: str, **kwargs) -> dict[str, Any]:
         t = trace.Timer()
         with trace.quiet():   # 리마인드 문자 수십 건 등은 요약 한 줄로
             r = fn(db, **(kwargs if name == task else {}))
-        trace.emit("ops", "worker.batch", f"{name}: {_batch_summary(r)}", t=t, force=True)
+        trace.emit("ops", "worker.batch", f"{name}: {_batch_summary(r)}", t=t, force=True,
+                   service=None if trace.in_lambda() else "배치 (API 서버에서 같은 함수)")
         if r.get("sent"):
             trace.emit("ops", "notifier", f"'전날 리마인드' 문자 {r['sent']}건 발행", force=True)
         results.append(r)

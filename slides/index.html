@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>연암 CC 골프장 운영시스템 · AWS 연계 발표</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-<link rel="stylesheet" href="assets/deck.css?v=2">
+<link rel="stylesheet" href="assets/deck.css?v=3">
 </head>
 <body>
 <div id="viewport">
@@ -65,28 +65,84 @@
   <aside class="notes">시연에서 볼 네 줄입니다. 클라우드 흐름 창도 이 네 줄로 나뉘어 있습니다. (짧게 20초, 시간 부족하면 건너뛰기)</aside>
 </section>
 
-<!-- 5 시연 영상 -->
-<section class="slide" data-title="시연 영상">
-  <h2>시연: 앱이 움직일 때 클라우드에서 일어나는 일</h2>
-  <div class="cols c-3-1">
-    <div class="video-wrap">
-      <video src="assets/video/demo.mp4" poster="assets/video/poster.png" controls preload="metadata" playsinline></video>
-      <div class="ph-box hidden" data-for="video">시연 영상 자리 (약 1분)<small>assets/video/demo.mp4 로 넣으면 자동 표시</small></div>
-    </div>
-    <ul class="scenes">
-      <li><b>①</b> 조회 두 번: Redis MISS → HIT</li>
-      <li><b>②</b> 10명 동시 예약: 1건 성공 · 9건 거절</li>
-      <li><b>③</b> 스코어카드 → S3 → Rekognition 81타</li>
-      <li><b>④</b> 일부러 실패 → 3회 재시도 → DLQ</li>
-      <li><b>⑤</b> EventBridge 배치</li>
-      <li><b>⑥</b> EC2 1대 종료 → 업무 계속</li>
-      <li><b>⑦</b> CloudWatch 경보 → SNS</li>
-      <li class="live">이어서 라이브: <code>python load_test.py</code></li>
-    </ul>
+<!-- LIVE 시작 -->
+<section class="slide live-intro" data-title="LIVE 시작">
+  <div class="li-badge"><i></i> LIVE · 실제 AWS</div>
+  <h2>지금부터 실제 AWS에서 요청 하나가 어떻게 흘러가는지 보여 드리겠습니다</h2>
+  <div class="li-grid">
+    <div><b>왼쪽</b><span>우리 앱 또는 시연 버튼 (원인)</span></div>
+    <div><b>오른쪽</b><span>클라우드 흐름 창: 어느 서버가 어떤 AWS 서비스에 무엇을 몇 ms에 했는지 (결과)</span></div>
+    <div><b>색</b><span><em class="ok">초록</em> 정상 · <em class="warn">주황</em> 설계대로 막음 · <em class="bad">빨강</em> 실패·DLQ</span></div>
   </div>
-  <aside class="notes">영상 재생 후 바로 터미널로 전환해 load_test.py 라이브 실행. 왼쪽 앱/터미널, 오른쪽 클라우드 흐름 창. "10건이 두 서버로 들어왔지만 DynamoDB가 1건만 통과시켰습니다."</aside>
+  <div class="live-status" data-live-status></div>
+  <aside class="notes">라이브 모드에서는 이 화면이 열릴 때 시연 계정으로 자동 로그인하고 흐름 기록을 비웁니다. 버튼을 누른 뒤 오른쪽을 가리키며 말하기.</aside>
 </section>
 
+<section class="slide live" data-title="LIVE ① 조회 캐시" data-scene="cache">
+  <h2><span class="tag">LIVE ①</span> 조회는 캐시로 빠르게</h2>
+  <div class="lv">
+    <div class="lv-left">
+      <div class="lv-ctrl"><button data-act="cache">▶ 티타임 조회 2번</button><span class="hint">며칠 뒤 날짜 · 4개 코스 전체</span></div>
+      <div class="lv-out" data-out="cache"><p class="muted">버튼을 누르면 응답 헤더(X-Cache, 응답 시간, 처리 서버)가 여기에 나옵니다.</p></div>
+      <div class="lv-app" data-app="/booking.html"></div>
+    </div>
+    <div class="lv-right" data-cloud></div>
+  </div>
+  <div class="say">“첫 조회는 <b>RDS</b>까지 갔고, 두 번째는 <b>Redis</b>에서 바로 나왔습니다. DB를 읽지 않으니 응답이 몇 배 빠릅니다.”</div>
+  <aside class="notes">버튼 → 왼쪽 1번째 MISS, 2번째 HIT. 오른쪽 흐름 창 ① 조회 줄: Redis MISS → RDS 조회 → 저장, 다음은 HIT 한 줄.</aside>
+</section>
+
+<section class="slide live" data-title="LIVE ② 동시 예약 10건" data-scene="race">
+  <h2><span class="tag">LIVE ②</span> 10명이 같은 티를 동시에 누르면</h2>
+  <div class="lv">
+    <div class="lv-left">
+      <div class="lv-ctrl"><button data-act="race">▶ 10명 동시 예약</button><span class="hint">같은 티타임에 요청 10개를 한꺼번에</span></div>
+      <div class="lv-out big" data-out="race"><p class="muted">결과 표와 LOCKED → CONFIRMED 확정 시간이 여기에 나옵니다.</p></div>
+    </div>
+    <div class="lv-right" data-cloud></div>
+  </div>
+  <div class="say">“10건 중 <b>DynamoDB</b>가 1건만 통과시켰습니다. API는 <b>SQS</b>에 넣고 바로 답했고, 그다음은 <b>Lambda</b>가 확정하고 <b>SNS</b>로 문자를 보냈습니다. 전체 1초 안쪽입니다.”</div>
+  <aside class="notes">핵심 장면(90초). 오른쪽에서 처리한 곳이 서버 → Lambda로 바뀌는 순간을 가리키기. 증거: CloudWatch Live Tail(콘솔 탭).</aside>
+</section>
+
+<section class="slide live" data-title="LIVE ③ 스코어카드" data-scene="ocr">
+  <h2><span class="tag">LIVE ③</span> 사진 한 장 → S3 → Lambda → Rekognition</h2>
+  <div class="lv">
+    <div class="lv-left">
+      <div class="lv-ctrl"><button data-act="ocr">▶ 샘플 스코어카드 업로드</button><span class="hint">브라우저가 S3에 직접 올림 (서버 안 거침)</span></div>
+      <div class="lv-out big" data-out="ocr"><img class="sc-prev" src="assets/img/sample_scorecard.png" alt="샘플 스코어카드"></div>
+    </div>
+    <div class="lv-right" data-cloud></div>
+  </div>
+  <div class="say">“파일은 우리 서버를 거치지 않았습니다. 서버는 업로드 허가증만 주고, 객체가 생기자 <b>S3가 Lambda를 깨워</b> <b>Rekognition</b>이 18홀 점수를 읽었습니다.”</div>
+  <aside class="notes">S3 Presigned POST → S3 이벤트 → λ score_ocr_worker → Rekognition → RDS → SNS. 증거: S3 버킷 scorecards/ 새 객체.</aside>
+</section>
+
+<section class="slide live" data-title="LIVE ④ 실패 격리 DLQ" data-scene="dlq">
+  <h2><span class="tag">LIVE ④</span> 일부러 실패시키면: 재시도 3번 → DLQ</h2>
+  <div class="lv">
+    <div class="lv-left">
+      <div class="lv-ctrl"><button data-act="dlq">▶ 장애 주입 예약 1건</button><span class="hint">예약자명 DLQ-TEST → 워커가 일부러 실패 (약 1분)</span></div>
+      <div class="lv-out big" data-out="dlq"><p class="muted">실패해도 메시지는 사라지지 않고, 20초 간격으로 다시 시도한 뒤 DLQ로 격리됩니다. 누르고 다음 장면으로 넘어가도 됩니다.</p></div>
+    </div>
+    <div class="lv-right" data-cloud></div>
+  </div>
+  <div class="say">“Lambda가 실패해도 예약 요청은 유실되지 않습니다. <b>SQS</b>가 3번 다시 주고, 그래도 안 되면 <b>DLQ</b>에 따로 보관해 <b>CloudWatch 경보</b>가 울립니다.”</div>
+  <aside class="notes">결과는 1분쯤 뒤. 먼저 ⑤ 배치로 넘어갔다가 돌아와서 빨간 DLQ 줄 확인.</aside>
+</section>
+
+<section class="slide live" data-title="LIVE ⑤ 배치" data-scene="batch">
+  <h2><span class="tag">LIVE ⑤</span> 사람이 매일 하던 일은 EventBridge가</h2>
+  <div class="lv">
+    <div class="lv-left">
+      <div class="lv-ctrl"><button data-act="batch">▶ 배치 실행 (티 오픈 · 리마인드 · 노쇼)</button><span class="hint">EventBridge Scheduler가 부르는 것과 같은 함수</span></div>
+      <div class="lv-out big" data-out="batch"><p class="muted">평소에는 서울 시간 매일 00:10 티 오픈, 18:00 리마인드 문자, 30분마다 노쇼 처리가 자동으로 돕니다.</p></div>
+    </div>
+    <div class="lv-right" data-cloud></div>
+  </div>
+  <div class="say">“서버에 cron을 두지 않았습니다. <b>EventBridge</b>가 정해진 시간에 <b>Lambda</b>를 부르고, 리마인드 문자는 <b>SNS</b>로 나갑니다.”</div>
+  <aside class="notes">증거: EventBridge → Scheduler → 일정 3개. 이어서 ④ DLQ 결과 확인 후 슬라이드로 복귀.</aside>
+</section>
 <!-- 6 실시간 처리 증거 -->
 <section class="slide" data-title="동시 예약 10건">
   <h2>동시 예약 10건 → 1건만 성공, 1초 안에 확정</h2>
@@ -189,6 +245,28 @@
   <aside class="notes">상세 아키텍처를 띄워 두고 Q&A. 예상 질문은 다음 부록 슬라이드.</aside>
 </section>
 
+<!-- 부록 0 백업 영상 -->
+<section class="slide appendix" data-title="부록: 백업 시연 영상">
+  <h2>백업 · 시연 영상 (라이브가 안 될 때)</h2>
+  <div class="cols c-3-1">
+    <div class="video-wrap">
+      <video src="assets/video/demo.mp4" poster="assets/video/poster.png" controls preload="metadata" playsinline></video>
+      <div class="ph-box hidden" data-for="video">시연 영상 자리 (약 1분)<small>assets/video/demo.mp4 로 넣으면 자동 표시</small></div>
+    </div>
+    <ul class="scenes">
+      <li><b>①</b> 조회 두 번: Redis MISS → HIT</li>
+      <li><b>②</b> 10명 동시 예약: 1건 성공 · 9건 거절</li>
+      <li><b>③</b> 스코어카드 → S3 → Rekognition 81타</li>
+      <li><b>④</b> 일부러 실패 → 3회 재시도 → DLQ</li>
+      <li><b>⑤</b> EventBridge 배치</li>
+      <li><b>⑥</b> EC2 1대 종료 → 업무 계속</li>
+      <li><b>⑦</b> CloudWatch 경보 → SNS</li>
+      <li class="live">이어서 라이브: <code>python load_test.py</code></li>
+    </ul>
+  </div>
+  <aside class="notes">영상 재생 후 바로 터미널로 전환해 load_test.py 라이브 실행. 왼쪽 앱/터미널, 오른쪽 클라우드 흐름 창. "10건이 두 서버로 들어왔지만 DynamoDB가 1건만 통과시켰습니다."</aside>
+</section>
+
 <!-- 부록 A 예상 질문 -->
 <section class="slide appendix" data-title="부록: 예상 질문">
   <h2>부록 · 예상 질문</h2>
@@ -231,6 +309,8 @@
 <div id="progress"><i></i></div>
 <div id="notes-pane" hidden></div>
 <div id="overview" hidden></div>
-<script src="assets/deck.js?v=2"></script>
+<script src="assets/live-config.js?v=3"></script>
+<script src="assets/deck.js?v=3"></script>
+<script src="assets/live.js?v=3"></script>
 </body>
 </html>

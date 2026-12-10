@@ -33,3 +33,11 @@ pptx 다시 만들기: `pip install python-pptx pillow` 후 `python tools/build_
 캡처할 때 계정 ID, 액세스 키, 전화번호가 보이지 않게 가려 주세요. 영상은 100MB 이하(GitHub 제한)로.
 
 이름·학번은 `index.html`의 `이름 · 학번`, `tools/build_pptx.py`의 같은 문구를 바꾸면 됩니다.
+
+## 라이브 시연 모드
+- 앱 서버에서 열면 라이브: `http://<EB 주소>/present/` (앱의 `frontend/present/`에 같은 슬라이드가 들어 있음)
+  - 시연 계정으로 자동 로그인, 오른쪽에 실제 클라우드 흐름 창, LIVE ①~⑤ 버튼이 실제 API를 호출
+  - LIVE 시작 장의 [흐름 기록 비우기]로 깨끗하게 시작
+- GitHub Pages(https)에서는 http 앱을 불러올 수 없어서(브라우저 보안: 혼합 콘텐츠) 보기 모드: 캡처 + "라이브 발표 화면 열기" 버튼
+- EB 주소가 바뀌면 `assets/live-config.js`의 `APP`만 고치기
+- 버튼을 누른 뒤 화살표 키가 안 먹으면 슬라이드 빈 곳을 한 번 클릭
