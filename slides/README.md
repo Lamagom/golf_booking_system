@@ -1,7 +1,8 @@
 # 연암 CC 골프장 운영시스템 · AWS 연계 발표 슬라이드
 
 - 웹 슬라이드: `index.html` (GitHub Pages로 공개)
-- 백업: `slides.pptx` (같은 내용, 발표자 메모 포함)
+- 발표용: `slides.pptx` (PowerPoint, 발표자 노트에 대본, 실제 AWS 녹화 화면 · 백업 영상 포함)
+- 발표 진행표: [`PRESENTER_GUIDE.md`](PRESENTER_GUIDE.md)
 
 ## 조작
 | 키 | 동작 |
@@ -27,6 +28,8 @@
 | `assets/aws/sqs-dlq.png` | 부록 C |
 | `assets/aws/cloudwatch-dashboard.png` | 부록 C |
 | `assets/aws/cloudwatch-alarm.png` | 부록 C |
+
+pptx의 실제 AWS 화면은 `assets/rec/`(시연 영상에서 뽑은 장면)를 씁니다. `assets/aws/`에 콘솔 캡처를 넣으면 pptx에 "부록 D"가 추가됩니다.
 
 pptx 다시 만들기: `pip install python-pptx pillow` 후 `python tools/build_pptx.py`
 
