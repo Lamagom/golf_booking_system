@@ -2,6 +2,7 @@
 
 - 웹 슬라이드: `index.html` (GitHub Pages로 공개)
 - 발표용: `slides.pptx` (PowerPoint, 발표자 노트에 대본, 실제 AWS 녹화 화면 · 백업 영상 포함)
+- 코드 흐름형(작년 대표 발표 스타일): `slides_codeflow.pptx` 15장, 실제 코드 조각 + 화살표 + 실제 AWS 녹화 화면. 다시 만들기 `python tools/build_codeflow.py`, 콘솔 캡처는 `assets/aws/`(dynamodb-lock, sqs-dlq, sns-subscriptions, cloudwatch-alarm .png)에 넣으면 14번째 장 자리가 채워짐
 - 발표 진행표: [`PRESENTER_GUIDE.md`](PRESENTER_GUIDE.md)
 
 ## 조작
