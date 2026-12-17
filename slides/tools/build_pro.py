@@ -176,27 +176,34 @@ for i, t in enumerate(['① 조회 2번', '② 10명 동시 예약', '③ 스코
     text(s, 860, 430 + i * 66, 640, 56, t, size=30, bold=True, color=LIGHT)
 text(s, 860, 790, 680, 40, 'yeonam-golf-242269.us-east-1.elasticbeanstalk.com/present/', size=16, color=RGBColor(0xB8, 0xC9, 0xC1))
 
+# 7 video
+s = slide(7, bg=GREEN)
+text(s, 100, 50, 1400, 40, '시연 영상 · 실제 AWS 녹화 (서버 2대 구성)', size=24, bold=True, color=AMBER, align=PP_ALIGN.CENTER)
+if os.path.exists(vid):
+    s.shapes.add_movie(vid, px(160), px(110), px(1280), px(720), poster_frame_image=poster if os.path.exists(poster) else None, mime_type='video/mp4')
+text(s, 100, 845, 1400, 40, '① 0:00 조회 · ② 0:20 동시 예약 · ③ 0:42 스코어카드 · ④ 1:06 DLQ · ⑤ 1:42 배치 · ⑥ 1:54 서버 장애 · ⑦ 3:50 경보', size=18, color=LIGHT, align=PP_ALIGN.CENTER)
+
 # 7 proof: booking
-s = slide(7, '10명이 동시에 눌러도, 1건만')
+s = slide(8, '10명이 동시에 눌러도, 1건만')
 figure(s, REC('rec-booking-table'), 80, 150, 900, 690, '실제 AWS: 두 AZ 서버가 나눠 받고 202 1건 · 409 9건', crop_top=True, aws=True)
 big(s, 1060, 250, 460, '1 / 10', '성공', size=100)
 big(s, 1060, 520, 460, '0건', '중복 예약', size=100)
 
 # 8 proof: DLQ
-s = slide(8, '실패해도, 요청은 사라지지 않습니다')
+s = slide(9, '실패해도, 요청은 사라지지 않습니다')
 figure(s, REC('rec-dlq'), 80, 150, 1000, 600, '실제 AWS: 3번 실패 → DLQ 격리(빨간 줄)', aws=True)
 big(s, 1140, 220, 400, '3회', '재시도 후 DLQ', size=90)
 big(s, 1140, 470, 400, '0건', '유실', size=90)
 text(s, 1140, 690, 400, 80, '→ CloudWatch 경보 → SNS', size=22, color=GREEN, bold=True)
 
 # 9 proof: failover
-s = slide(9, '서버가 꺼져도, 업무는 멈추지 않습니다')
+s = slide(10, '서버가 꺼져도, 업무는 멈추지 않습니다')
 figure(s, REC('rec-failover-alb'), 80, 160, 680, 620, '① EC2 1대 강제 종료 → 남은 서버가 응답', aws=True)
 rect(s, 775, 420, 50, 50, AMBER, shape=MSO_SHAPE.RIGHT_ARROW)
 figure(s, REC('rec-asg-alb'), 840, 160, 680, 620, '② Auto Scaling 새 서버(us-east-1b) 합류', aws=True)
 
 # 10 services (light grid, names only)
-s = slide(10, 'AWS 18개, 전부 오늘 흐름 안에 있습니다')
+s = slide(11, 'AWS 18개, 전부 오늘 흐름 안에 있습니다')
 groups = [('화면 · API', ['Elastic Beanstalk', 'ALB', 'EC2', 'Auto Scaling', 'S3', 'CloudFront*']),
           ('데이터 · 보안', ['VPC', 'RDS MySQL', 'DynamoDB', 'Secrets Manager', 'Parameter Store', 'IAM']),
           ('비동기 · AI · 운영', ['SQS + DLQ', 'Lambda ×4', 'SNS', 'Rekognition', 'EventBridge', 'CloudWatch'])]
@@ -209,23 +216,30 @@ for i, (g, items) in enumerate(groups):
         text(s, x + 28, y, 420, 76, n, size=28, bold=True, anchor=MSO_ANCHOR.MIDDLE)
 text(s, 80, 810, 1440, 40, '* CloudFront는 설계 포함, Learner Lab 권한 제한으로 미배포', size=18, color=MUTED)
 
-# 11 numbers
-s = slide(11, '숫자로 본 결과')
-for i, (b, t) in enumerate([('58/58', '실제 AWS 자동 테스트'), ('13/13', '서버 2대 무중단 시험'), ('0건', '동시 예약 중복'), ('$0.05', '켜 둔 동안 시간당')]):
-    x = 80 + i * 365
-    r = rect(s, x, 250, 343, 380, GREEN, shape=MSO_SHAPE.ROUNDED_RECTANGLE); r.adjustments[0] = 0.06
-    text(s, x + 30, 330, 290, 120, b, size=76, bold=True, color=AMBER)
-    text(s, x + 30, 480, 290, 80, t, size=26, color=WHITE, spacing=1.25)
+# 12 criteria
+s = slide(12, '평가 기준에 맞춰 보면')
+rows = [('AWS 서비스 수', '25', '18종', '모두 오늘 흐름 안에서 실제로 동작'), ('적절성', '25', '역할별', '원장 RDS · 잠금 DynamoDB · 조회 Redis · 파일 S3'),
+        ('완성도', '20', '58/58', '실제 AWS 자동 테스트 · 무중단 13/13 · 운영·POS·마감'), ('연계도', '20', '이벤트', '서버 → SQS → λ → SNS → λ · S3 → λ · EventBridge → λ'),
+        ('시연', '10', 'LIVE', '실제 AWS 라이브 + 서버 장애·경보 녹화')]
+for i, (k, pt, big_, d) in enumerate(rows):
+    y = 160 + i * 128
+    rect(s, 80, y, 1440, 112, WHITE, RGBColor(0xDC, 0xD8, 0xCC), MSO_SHAPE.ROUNDED_RECTANGLE).adjustments[0] = 0.12
+    rect(s, 80, y, 340, 112, GREEN, shape=MSO_SHAPE.ROUNDED_RECTANGLE).adjustments[0] = 0.12
+    text(s, 110, y, 240, 112, k, size=28, bold=True, color=WHITE, anchor=MSO_ANCHOR.MIDDLE)
+    text(s, 350, y, 60, 112, pt, size=22, bold=True, color=AMBER, anchor=MSO_ANCHOR.MIDDLE)
+    text(s, 460, y, 220, 112, big_, size=42, bold=True, color=GREEN, anchor=MSO_ANCHOR.MIDDLE)
+    text(s, 690, y, 810, 112, d, size=24, color=MUTED, anchor=MSO_ANCHOR.MIDDLE)
+text(s, 80, 820, 1440, 40, '동시 예약 중복 0건 · 켜 둔 동안 시간당 약 $0.05', size=20, color=MUTED)
 
 # 12 summary
-s = slide(12, bg=GREEN)
+s = slide(13, bg=GREEN)
 text(s, 100, 160, 1400, 560, [[('조회는 ', {}), ('캐시', {'color': AMBER}), ('로 빠르게', {})], [('예약은 ', {}), ('잠금과 큐', {'color': AMBER}), ('로 정확하게', {})],
                              [('부가 작업은 ', {}), ('이벤트', {'color': AMBER}), ('로 느슨하게', {})], [('서버는 ', {}), ('AZ 2개', {'color': AMBER}), ('로 끊기지 않게', {})]],
      size=58, bold=True, color=BG, spacing=1.6)
 text(s, 100, 770, 1400, 50, '감사합니다', size=30, bold=True, color=LIGHT)
 
 # 13 Q&A
-s = slide(13, '질문 받겠습니다')
+s = slide(14, '질문 받겠습니다')
 rect(s, 80, 150, 1440, 700, WHITE, RGBColor(0xDC, 0xD8, 0xCC))
 image(s, A('img', 'arch-detail.png'), 90, 160, 1420, 680)
 
