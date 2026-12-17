@@ -142,6 +142,9 @@ img.shot{display:block;border-radius:14px;box-shadow:0 18px 50px rgba(18,63,48,.
 body.inline #livef{display:block}
 #liveout{position:fixed;right:70px;bottom:6px;z-index:7;display:none;background:var(--amber);color:var(--green);border:0;border-radius:8px;font:700 14px Pretendard,"Malgun Gothic",sans-serif;padding:6px 12px;cursor:pointer;opacity:.85}
 body.inline.onlive #liveout{display:block}
+#cloudlink{position:fixed;right:18px;top:12px;z-index:7;background:rgba(18,63,48,.85);color:#fff;font:700 15px Pretendard,"Malgun Gothic",sans-serif;padding:7px 14px;border-radius:20px;text-decoration:none;opacity:.55;transition:opacity .3s}
+#cloudlink:hover{opacity:1}
+body.presenter #cloudlink{display:none}
 #num{position:fixed;right:18px;bottom:12px;color:rgba(255,255,255,.5);font-size:14px;z-index:5}
 #notes{position:fixed;left:0;right:0;bottom:0;max-height:40%;overflow:auto;background:rgba(10,20,16,.94);color:#e6efe9;font-size:18px;line-height:1.6;padding:20px 30px;white-space:pre-wrap;display:none;z-index:6}
 #help{position:fixed;left:18px;bottom:12px;color:rgba(255,255,255,.4);font-size:13px;z-index:5;transition:opacity 1s}
@@ -215,15 +218,6 @@ body.presenter #pv{display:block}
     <div class="card a" style="--d:.4s"><div class="n" style="background:var(--purple)">③</div><h3 style="color:var(--purple);font-size:36px">이벤트 서버리스</h3><p>S3 이벤트 → Lambda<br>→ Rekognition AI</p></div>
     <div class="card a" style="--d:.55s"><div class="n" style="background:var(--teal)">④</div><h3 style="color:var(--teal);font-size:36px">자동화 · 관측</h3><p>EventBridge 일정<br>DLQ → CloudWatch<br>경보</p></div>
   </div>
-</section>
-
-<!-- 5b QR -->
-<section class="slide dark qr" data-n="5b" id="s-qr">
-  <div class="kick a" style="margin-top:10px">직접 해 보세요 · 실제 AWS</div>
-  <h2 class="a" style="--d:.1s;color:var(--bg);font-size:46px">휴대폰으로 예약하면, 오른쪽에 실시간으로 보입니다</h2>
-  <img class="qrimg a l" style="--d:.25s" src="../assets/img/qr-booking.png" alt="예약 QR">
-  <div class="steps a" style="--d:.4s">① 카메라로 QR → 날짜·시간 고르기<br>② 이름 · <b>아무 010 번호</b> · 비밀번호 4자리<br>③ 예약 신청 (문자는 실제로 안 갑니다)<br><span class="url">yeonam-golf-242269.us-east-1.elasticbeanstalk.com/booking.html</span></div>
-  <div class="flow a r" style="--d:.5s" id="qrflow"><div class="ph">클라우드 흐름 창은 앱 서버 주소(/present/pro/)에서 열면 여기에 실시간으로 뜹니다.<br><br>여러분의 예약 1건 = API 서버 → DynamoDB 잠금 → SQS → λ booking_worker → RDS 확정 → SNS → λ notify_worker</div></div>
 </section>
 
 <!-- 6 -->
@@ -309,16 +303,20 @@ body.presenter #pv{display:block}
   <div class="a" style="--d:.3s;position:absolute;left:80px;bottom:70px;font-size:30px;font-weight:800;color:#d8e4de">감사합니다</div>
 </section>
 
-<!-- 13 -->
-<section class="slide" data-n="13">
-  <h2 class="a">질문 받겠습니다</h2>
-  <div class="kb a" style="--d:.2s"><img src="../assets/img/arch-detail.png" alt="상세 아키텍처"></div>
+<!-- 13 Q&A + QR -->
+<section class="slide dark qr" data-n="13" id="s-qr">
+  <div class="kick a" style="margin-top:10px">질문 받겠습니다 · 그동안 직접 해 보세요</div>
+  <h2 class="a" style="--d:.1s;color:var(--bg);font-size:46px">휴대폰으로 예약하면, 오른쪽에 실시간으로 보입니다</h2>
+  <img class="qrimg a l" style="--d:.25s" src="../assets/img/qr-booking.png" alt="예약 QR">
+  <div class="steps a" style="--d:.4s">① 카메라로 QR → 날짜·시간 고르기<br>② 이름 · <b>아무 010 번호</b> · 비밀번호 4자리<br>③ 예약 신청 (문자는 실제로 안 갑니다)<br><span class="url">yeonam-golf-242269.us-east-1.elasticbeanstalk.com/booking.html</span></div>
+  <div class="flow a r" style="--d:.5s" id="qrflow"><img src="../assets/img/arch-detail.png" alt="상세 아키텍처" style="width:100%;height:100%;object-fit:contain;background:#fff"></div>
 </section>
 
 </div></div>
 <div id="bar"></div><div id="num"></div><div id="help">→ 다음 · ← 이전 · F 전체 화면 · N 메모 · P 발표자 창</div>
 <div id="notes"></div>
 <button id="liveout" title="Esc">시연 끝, 다음 장 ▶</button>
+<a id="cloudlink" target="_blank" title="클라우드 흐름 창 열기 (새 탭)">☁ 클라우드 흐름</a>
 <div id="pv"><div class="top"><span id="pvn"></span><span class="timer" id="pvt">00:00</span></div><div class="next" id="pvx"></div><div class="txt" id="pvtxt"></div></div>
 
 <script>
@@ -411,6 +409,12 @@ if(inline){document.body.classList.add('inline');
 function liveSync(){if(!inline)return;var on=cur===liveIdx;document.body.classList.toggle('onlive',on);
  if(on)setTimeout(function(){try{livef.focus();livef.contentWindow.focus()}catch(err){}},50);}
 
+(function(){var cl=document.getElementById('cloudlink');cl.href=(location.protocol==='http:'?'':LIVE_APP)+'/cloud.html';
+ cl.addEventListener('click',function(e){e.stopPropagation();if(location.protocol!=='http:')return;e.preventDefault();
+  window.open('/cloud.html','cloudflow')});if(location.protocol==='http:'&&!presenter)staffLogin(function(){})})();
+function staffLogin(cb){if(sessionStorage.getItem('staff_token'))return cb();
+ fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login_id:'manager',pin:'1111'})})
+  .then(function(r){return r.json()}).then(function(d){if(d.token){sessionStorage.setItem('staff_token',d.token);sessionStorage.setItem('staff',JSON.stringify(d.staff||{}))}cb()}).catch(cb)}
 // ---------- QR slide: live cloud flow panel (same origin only)
 function qrFlow(){var box=document.getElementById('qrflow');if(!box||box.dataset.on||location.protocol!=='http:'||presenter)return;box.dataset.on=1;
  var go=function(){box.innerHTML='<iframe src="/cloud.html" title="클라우드 흐름"></iframe>'};
