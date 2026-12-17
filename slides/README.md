@@ -27,7 +27,7 @@ pptx 다시 만들기: `pip install python-pptx pillow` 후 `python tools/build_
 
 캡처할 때 계정 ID, 액세스 키, 전화번호가 보이지 않게 가려 주세요. 영상은 100MB 이하(GitHub 제한)로.
 
-이름·학번은 `index.html`의 `이름 · 학번`, `tools/build_pptx.py`의 같은 문구를 바꾸면 됩니다.
+이름·학번은 `index.html`의 `공동영 · 22460002`, `tools/build_pptx.py`의 같은 문구를 바꾸면 됩니다.
 
 ## 라이브 시연 모드
 - 앱 서버에서 열면 라이브: `http://<EB 주소>/present/` (앱의 `frontend/present/`에 같은 슬라이드가 들어 있음)

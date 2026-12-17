@@ -132,7 +132,7 @@ tri = rect(s, 1376, 200, 90, 60, AMBER, shape=MSO_SHAPE.ISOSCELES_TRIANGLE); tri
 text(s, 100, 200, 880, 40, '클라우드 컴퓨팅 · 기말 개인 프로젝트', size=24, color=AMBER, bold=True)
 text(s, 100, 260, 900, 200, ['연암 CC', '골프장 운영시스템'], size=72, color=BG, bold=True, spacing=1.1)
 text(s, 100, 480, 860, 50, '예약 하나로 보는 AWS 확장 · 비동기 · 서버리스 · 장애 대응', size=28, color=LIGHT)
-text(s, 100, 760, 800, 40, '이름 · 학번  |  2026. 12. 18', size=24, color=RGBColor(0xB8, 0xC9, 0xC1))
+text(s, 100, 760, 800, 40, '공동영 · 22460002  |  2026. 12. 18', size=24, color=RGBColor(0xB8, 0xC9, 0xC1))
 
 # 2 hook
 s = slide(2)
