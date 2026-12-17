@@ -8,12 +8,24 @@ DLQ=$(aws sqs get-queue-url --queue-name golf-booking-dlq --query QueueUrl --out
 ASG=$(aws elasticbeanstalk describe-environment-resources --environment-name $ENV --query 'EnvironmentResources.AutoScalingGroups[0].Name' --output text)
 ok() { [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' $URL/api/health)" = 200 ]; }
 
-echo "[1/5] Lab stop/start must not replace the EB server (suspend ASG auto-replace)"
+echo "[1/5] Keep the same EB server across Lab stop/start, and start stopped servers"
 aws autoscaling suspend-processes --auto-scaling-group-name $ASG --scaling-processes HealthCheck ReplaceUnhealthy AZRebalance
+STOPPED=$( (aws ec2 describe-instances --filters Name=tag:Name,Values=golf-ops Name=instance-state-name,Values=stopped --query 'Reservations[].Instances[].InstanceId' --output text; \
+            aws ec2 describe-instances --filters Name=tag:elasticbeanstalk:environment-name,Values=$ENV Name=instance-state-name,Values=stopped --query 'Reservations[].Instances[].InstanceId' --output text) | xargs)
+if [ -n "$STOPPED" ]; then
+  echo "  starting $STOPPED"
+  aws ec2 start-instances --instance-ids $STOPPED --query 'StartingInstances[].CurrentState.Name' --output text
+  aws ec2 wait instance-running --instance-ids $STOPPED && echo "  running"
+else echo "  all running"; fi
 
 echo "[2/5] SQS -> booking_worker trigger"
 for u in $(aws lambda list-event-source-mappings --function-name golf-booking-worker --query 'EventSourceMappings[].UUID' --output text); do
-  aws lambda update-event-source-mapping --uuid $u --enabled --query State --output text
+  st=$(aws lambda get-event-source-mapping --uuid $u --query State --output text)
+  if [ "$st" = Enabled ]; then echo "  Enabled"; else
+    aws lambda update-event-source-mapping --uuid $u --enabled --query State --output text
+    for i in $(seq 12); do sleep 5; st=$(aws lambda get-event-source-mapping --uuid $u --query State --output text); [ "$st" = Enabled ] && break; done
+    echo "  $st"
+  fi
 done
 
 echo "[3/5] App health (waits up to 3 min for boot)"
