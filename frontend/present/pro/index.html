@@ -71,6 +71,26 @@ img.shot{display:block;border-radius:14px;box-shadow:0 18px 50px rgba(18,63,48,.
 .card h3{font-size:42px;margin:60px 0 18px}.card p{font-size:26px;color:var(--muted);line-height:1.4}
 .on .card .n{animation:pop .7s var(--ease) both;animation-delay:calc(var(--d) + .2s)}
 @keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.12)}100%{transform:scale(1)}}
+/* detail architecture zoom */
+.zm{padding:34px 80px}
+.zm h2{font-size:40px}
+.zbox{overflow:hidden;border-radius:16px;border:1px solid var(--line);background:#fff;width:1440px;height:770px;margin-top:18px;position:relative}
+.zbox img{width:100%;height:100%;object-fit:contain;transition:transform 1s var(--ease);transform-origin:50% 50%}
+.zm:has(.z1.shown) .zbox img{transform-origin:22% 33%;transform:scale(1.75)}
+.zm:has(.z2.shown) .zbox img{transform-origin:72% 45%;transform:scale(1.55)}
+.zm:has(.z3.shown) .zbox img{transform-origin:55% 78%;transform:scale(1.6)}
+.zm .f{display:none}
+.zcap{position:absolute;right:24px;bottom:18px;background:rgba(18,63,48,.92);color:#fff;font-size:24px;font-weight:700;padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .5s}
+.zm:has(.z1.shown) .c1,.zm:has(.z2.shown) .c2,.zm:has(.z3.shown) .c3{opacity:1}
+.zm:has(.z2.shown) .c1,.zm:has(.z3.shown) .c2{opacity:0}
+/* QR */
+.qr .qrimg{position:absolute;left:80px;top:200px;width:420px;height:420px;border-radius:18px;background:#fff;padding:10px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.qr .steps{position:absolute;left:80px;top:650px;width:560px;font-size:22px;line-height:1.6;color:#d8e4de}
+.qr .steps b{color:var(--amber)}
+.qr .url{font-size:16px;color:#b8c9c1;word-break:break-all}
+.qr .flow{position:absolute;left:680px;top:200px;width:840px;height:660px;border-radius:14px;overflow:hidden;background:#0b1a14;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.qr .flow iframe{width:1120px;height:933px;border:0;transform:scale(.75);transform-origin:0 0}
+.qr .flow .ph{padding:40px;font-size:24px;line-height:1.7;color:#d8e4de}
 /* 6 live */
 .live h1{font-size:64px;line-height:1.15;margin:20px 0 40px}
 .livebtn{display:inline-flex;align-items:center;gap:14px;background:var(--amber);color:var(--green);font-size:28px;font-weight:800;padding:20px 34px;border-radius:16px;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.25)}
@@ -143,27 +163,29 @@ body.presenter #pv{display:block}
   <div class="stripes"></div><div class="hole"></div><div class="pole"></div><div class="flag"></div>
   <div class="t1 a">클라우드 컴퓨팅 · 기말 개인 프로젝트</div>
   <h1 class="a" style="--d:.15s">연암 CC<br>골프장 운영시스템</h1>
-  <div class="t2 a" style="--d:.35s">AWS 18개 서비스로 빠르고, 정확하고, 끊기지 않게</div>
+  <div class="t2 a" style="--d:.35s">예약 하나로 보는 AWS 확장 · 비동기 · 서버리스 · 장애 대응</div>
   <div class="who a" style="--d:.6s">이름 · 학번 &nbsp;|&nbsp; 2026. 12. 18</div>
 </section>
 
 <!-- 2 -->
 <section class="slide" data-n="2" data-anim="hook">
-  <h2 class="a" style="margin-top:110px">티가 열리는 순간,</h2>
+  <div class="kick a" style="margin-top:40px">클라우드 문제 · 서버를 늘리면 생기는 일</div>
+  <h2 class="a" style="margin-top:40px">티가 열리는 순간,</h2>
   <h2 class="a" style="--d:.25s;font-size:110px;color:var(--amber)">10명이</h2>
   <h2 class="a" style="--d:.5s">같은 자리를 누릅니다</h2>
-  <p class="a muted" style="--d:.8s;font-size:28px;margin-top:60px;line-height:1.5">서버가 여러 대면 각자 "비어 있다"고 판단<br>→ 한 자리에 두 팀</p>
+  <p class="a muted" style="--d:.8s;font-size:28px;margin-top:60px;line-height:1.5">Auto Scaling으로 서버가 여러 대가 되면<br>각 서버가 따로 "비어 있다"고 판단 → 한 자리에 두 팀<br><b style="color:var(--ink)">상태를 서버 밖, 관리형 서비스로 빼야 합니다</b></p>
   <div class="dots"><div class="tee">07:14<br>티</div></div>
-  <div class="a" style="--d:3s;position:absolute;left:1040px;top:800px;font-size:26px;font-weight:800;color:var(--green2)">→ 우리 시스템: 1명만 통과</div>
+  <div class="a" style="--d:3s;position:absolute;left:1040px;top:800px;font-size:26px;font-weight:800;color:var(--green2)">→ DynamoDB 조건부 쓰기: 1명만 통과</div>
 </section>
 
 <!-- 3 -->
 <section class="slide" data-n="3">
-  <div class="kick a" style="margin-top:120px">목표</div>
+  <div class="kick a" style="margin-top:120px">클라우드 설계 목표</div>
   <div style="display:flex;gap:120px;margin-top:80px">
-    <div class="a l" style="--d:.2s"><div class="big">중복 0건</div><div class="lab">같은 티를 동시에 눌러도</div></div>
-    <div class="a r" style="--d:.5s"><div class="big">중단 0분</div><div class="lab">서버 1대가 꺼져도</div></div>
+    <div class="a l" style="--d:.2s"><div class="big">중복 0건</div><div class="lab">서버가 몇 대로 늘어나도<br>동시에 눌러도</div></div>
+    <div class="a r" style="--d:.5s"><div class="big">중단 0분</div><div class="lab">서버 1대 · 가용 영역 1곳이<br>꺼져도</div></div>
   </div>
+  <div class="a" style="--d:.9s;margin-top:90px;font-size:30px;font-weight:800;color:var(--green2)">방법: 수평 확장 · 상태 분리 · 비동기 큐 · 이벤트 서버리스 · 자동 복구 · 경보</div>
 </section>
 
 <!-- 4 -->
@@ -173,15 +195,35 @@ body.presenter #pv{display:block}
   <svg id="arch" width="1520" height="690" viewBox="0 0 1520 740"></svg>
 </section>
 
+<!-- 4b detail -->
+<section class="slide zm" data-n="4b" data-frags="3">
+  <h2 class="a">상세 아키텍처: 요청 하나가 지나가는 길</h2>
+  <div class="zbox a" style="--d:.15s"><img src="../assets/img/arch-detail.png" alt="상세 아키텍처">
+    <div class="zcap c1">① 들어오는 길: ALB → 2개 AZ의 EC2 (Beanstalk · Auto Scaling)</div>
+    <div class="zcap c2">② 예약: DynamoDB 잠금 → SQS → λ → RDS · SNS</div>
+    <div class="zcap c3">③ 이벤트: S3 → λ → Rekognition · EventBridge → λ</div>
+  </div>
+  <i class="f z1"></i><i class="f z2"></i><i class="f z3"></i>
+</section>
+
 <!-- 5 -->
 <section class="slide" data-n="5">
-  <h2 class="a">오늘 보실 네 개의 길</h2>
+  <h2 class="a">AWS가 대신 해 주는 네 가지</h2>
   <div class="cards">
-    <div class="card a" style="--d:.1s"><div class="n" style="background:var(--blue)">①</div><h3 style="color:var(--blue)">조회</h3><p>캐시로 빠르게</p></div>
-    <div class="card a" style="--d:.25s"><div class="n" style="background:var(--orange)">②</div><h3 style="color:var(--orange)">예약</h3><p>잠금과 큐로<br>정확하게</p></div>
-    <div class="card a" style="--d:.4s"><div class="n" style="background:var(--purple)">③</div><h3 style="color:var(--purple)">스코어카드</h3><p>사진 한 장 →<br>AI 인식</p></div>
-    <div class="card a" style="--d:.55s"><div class="n" style="background:var(--teal)">④</div><h3 style="color:var(--teal)">배치 · 관제</h3><p>사람 대신<br>이벤트가</p></div>
+    <div class="card a" style="--d:.1s"><div class="n" style="background:var(--blue)">①</div><h3 style="color:var(--blue);font-size:36px">읽기 확장</h3><p>Redis 캐시가<br>DB 대신 응답</p></div>
+    <div class="card a" style="--d:.25s"><div class="n" style="background:var(--orange)">②</div><h3 style="color:var(--orange);font-size:36px">동시성 · 비동기</h3><p>DynamoDB 잠금<br>SQS → Lambda → SNS</p></div>
+    <div class="card a" style="--d:.4s"><div class="n" style="background:var(--purple)">③</div><h3 style="color:var(--purple);font-size:36px">이벤트 서버리스</h3><p>S3 이벤트 → Lambda<br>→ Rekognition AI</p></div>
+    <div class="card a" style="--d:.55s"><div class="n" style="background:var(--teal)">④</div><h3 style="color:var(--teal);font-size:36px">자동화 · 관측</h3><p>EventBridge 일정<br>DLQ → CloudWatch<br>경보</p></div>
   </div>
+</section>
+
+<!-- 5b QR -->
+<section class="slide dark qr" data-n="5b" id="s-qr">
+  <div class="kick a" style="margin-top:10px">직접 해 보세요 · 실제 AWS</div>
+  <h2 class="a" style="--d:.1s;color:var(--bg);font-size:46px">휴대폰으로 예약하면, 오른쪽에 실시간으로 보입니다</h2>
+  <img class="qrimg a l" style="--d:.25s" src="../assets/img/qr-booking.png" alt="예약 QR">
+  <div class="steps a" style="--d:.4s">① 카메라로 QR → 날짜·시간 고르기<br>② 이름 · <b>아무 010 번호</b> · 비밀번호 4자리<br>③ 예약 신청 (문자는 실제로 안 갑니다)<br><span class="url">yeonam-golf-242269.us-east-1.elasticbeanstalk.com/booking.html</span></div>
+  <div class="flow a r" style="--d:.5s" id="qrflow"><div class="ph">클라우드 흐름 창은 앱 서버 주소(/present/pro/)에서 열면 여기에 실시간으로 뜹니다.<br><br>여러분의 예약 1건 = API 서버 → DynamoDB 잠금 → SQS → λ booking_worker → RDS 확정 → SNS → λ notify_worker</div></div>
 </section>
 
 <!-- 6 -->
@@ -192,8 +234,8 @@ body.presenter #pv{display:block}
   <a class="livebtn a" style="--d:.35s" href="http://yeonam-golf-242269.us-east-1.elasticbeanstalk.com/present/#6" target="_blank" rel="noopener"><i class="dot"></i>실제 AWS 앱 열기</a>
   <div class="a" style="--d:.5s;margin-top:60px;font-size:24px;line-height:1.7;color:#d8e4de">왼쪽: 우리 앱 (원인)<br>오른쪽: 클라우드 흐름 창 (결과)<br><span style="color:#b8c9c1;font-size:20px">초록 정상 · 주황 설계대로 막음 · 빨강 실패/DLQ</span></div>
   <ol>
-    <li class="a r" style="--d:.5s">① 조회 2번</li><li class="a r" style="--d:.6s">② 10명 동시 예약</li><li class="a r" style="--d:.7s">③ 스코어카드 업로드</li>
-    <li class="a r" style="--d:.8s">④ 일부러 실패</li><li class="a r" style="--d:.9s">⑤ 배치 실행</li>
+    <li class="a r" style="--d:.5s">① 캐시 MISS → HIT</li><li class="a r" style="--d:.6s">② 분산 잠금 + 큐</li><li class="a r" style="--d:.7s">③ S3 이벤트 → AI</li>
+    <li class="a r" style="--d:.8s">④ 재시도 → DLQ</li><li class="a r" style="--d:.9s">⑤ 스케줄 Lambda</li>
   </ol>
 </section>
 
@@ -237,7 +279,7 @@ body.presenter #pv{display:block}
 <section class="slide" data-n="10">
   <h2 class="a">AWS 18개, 전부 오늘 흐름 안에 있습니다</h2>
   <div class="svc">
-    <div><h3 class="a">화면 · API</h3></div><div><h3 class="a">데이터 · 보안</h3></div><div><h3 class="a">비동기 · AI · 운영</h3></div>
+    <div><h3 class="a">진입 · 확장</h3></div><div><h3 class="a">데이터 · 보안</h3></div><div><h3 class="a">비동기 · 이벤트 · 관측</h3></div>
   </div>
   <div class="svc" id="chips" style="margin-top:6px;gap:14px 30px"></div>
   <div class="foot a" style="--d:1.6s">* CloudFront는 설계 포함, Learner Lab 권한 제한으로 미배포</div>
@@ -259,10 +301,10 @@ body.presenter #pv{display:block}
 <!-- 12 -->
 <section class="slide dark sum" data-n="12" data-frags="4">
   <div style="margin-top:110px">
-    <p class="f">조회는 <em>캐시</em>로 빠르게</p>
-    <p class="f">예약은 <em>잠금과 큐</em>로 정확하게</p>
-    <p class="f">부가 작업은 <em>이벤트</em>로 느슨하게</p>
-    <p class="f">서버는 <em>AZ 2개</em>로 끊기지 않게</p>
+    <p class="f">읽기는 <em>캐시</em>로 확장</p>
+    <p class="f">쓰기는 <em>분산 잠금과 큐</em>로 정확하게</p>
+    <p class="f">부가 작업은 <em>이벤트 서버리스</em>로</p>
+    <p class="f">장애는 <em>다중 AZ · DLQ · 경보</em>로</p>
   </div>
   <div class="a" style="--d:.3s;position:absolute;left:80px;bottom:70px;font-size:30px;font-weight:800;color:#d8e4de">감사합니다</div>
 </section>
@@ -369,6 +411,13 @@ if(inline){document.body.classList.add('inline');
 function liveSync(){if(!inline)return;var on=cur===liveIdx;document.body.classList.toggle('onlive',on);
  if(on)setTimeout(function(){try{livef.focus();livef.contentWindow.focus()}catch(err){}},50);}
 
+// ---------- QR slide: live cloud flow panel (same origin only)
+function qrFlow(){var box=document.getElementById('qrflow');if(!box||box.dataset.on||location.protocol!=='http:'||presenter)return;box.dataset.on=1;
+ var go=function(){box.innerHTML='<iframe src="/cloud.html" title="클라우드 흐름"></iframe>'};
+ if(sessionStorage.getItem('staff_token'))return go();
+ fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login_id:'manager',pin:'1111'})})
+  .then(function(r){return r.json()}).then(function(d){if(d.token){sessionStorage.setItem('staff_token',d.token);sessionStorage.setItem('staff',JSON.stringify(d.staff||{}))}go()}).catch(go)}
+
 // ---------- navigation
 function frags(sl){return +(sl.dataset.frags||0)}
 function render(){var sl=slides[cur];
@@ -382,7 +431,7 @@ function render(){var sl=slides[cur];
  else{document.getElementById('pvn').textContent=(cur+1)+' / '+slides.length+(frags(sl)?'  ·  단계 '+frag+'/'+frags(sl):'');
   document.getElementById('pvx').textContent=cur+1<slides.length?'다음: '+((NOTES[cur+2]||'').split('\n')[0].replace(/^## /,'')):'마지막 장';
   document.getElementById('pvtxt').textContent=NOTES[cur+1]||'(대본은 GitHub Pages에서 열면 보입니다)';}}
-function enter(){var sl=slides[cur];liveSync();countUp(sl);if(sl.dataset.anim==='hook')hook(sl);}
+function enter(){var sl=slides[cur];liveSync();if(sl.id==='s-qr'||(slides[cur+1]&&slides[cur+1].id==='s-qr'))qrFlow();countUp(sl);if(sl.dataset.anim==='hook')hook(sl);}
 function go(i,f,silent){var prev=cur;cur=Math.max(0,Math.min(slides.length-1,i));frag=f==null?0:f;render();if(prev!==cur||f==null)enter();if(bc&&!silent)bc.postMessage({cur:cur,frag:frag})}
 function next(){var sl=slides[cur];if(frag<frags(sl)){frag++;render();if(bc)bc.postMessage({cur:cur,frag:frag})}else if(cur<slides.length-1)go(cur+1)}
 function prev(){if(frag>0){frag--;render();if(bc)bc.postMessage({cur:cur,frag:frag})}else if(cur>0)go(cur-1,frags(slides[cur-1]))}
