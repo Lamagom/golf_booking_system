@@ -174,7 +174,7 @@ if os.path.exists(vid):
 text(s, 100, 790, 640, 40, '백업 영상 · 실제 AWS 녹화 4분 24초', size=18, color=RGBColor(0xB8, 0xC9, 0xC1))
 for i, t in enumerate(['① 조회 2번', '② 10명 동시 예약', '③ 스코어카드 업로드', '④ 일부러 실패', '⑤ 배치 실행']):
     text(s, 860, 430 + i * 66, 640, 56, t, size=30, bold=True, color=LIGHT)
-text(s, 860, 790, 680, 40, 'yeonam-golf-242269.us-east-1.elasticbeanstalk.com/present/', size=16, color=RGBColor(0xB8, 0xC9, 0xC1))
+text(s, 860, 790, 680, 40, 'yeonam-golf-242269.us-east-1.elasticbeanstalk.com/present/#6', size=16, color=RGBColor(0xB8, 0xC9, 0xC1))
 
 # 7 video
 s = slide(7, bg=GREEN)

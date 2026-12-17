@@ -23,7 +23,7 @@ PowerPoint에서 `슬라이드 쇼 → 발표자 보기`(Alt+F5)로 켜면 노�
 
 1. Learner Lab **Start Lab** → 초록불 확인
 2. CloudShell의 golf-booking 폴더에서 점검: `python3 deploy/aws/preflight.py` → "발표 준비 완료" 확인
-3. 브라우저 새 창: `http://yeonam-golf-242269.us-east-1.elasticbeanstalk.com/present/` (주소창에 `http://` 까지 직접 입력)
+3. 브라우저 새 창: `http://yeonam-golf-242269.us-east-1.elasticbeanstalk.com/present/#6` (주소창에 `http://` 까지 직접 입력)
 4. 숫자 키 `5` → "LIVE · 실제 AWS" 장 → **[흐름 기록 비우기]** 클릭 (로그인은 자동)
 5. PowerPoint에서 `slides.pptx` 열고 5번째 장 영상이 재생되는지 한 번 확인 후 처음으로
 6. 노트북을 프로젝터에 연결, 화면 배율 100~125%
