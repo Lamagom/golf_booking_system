@@ -149,11 +149,11 @@
   <div class="cols c-1-1">
     <figure class="tall"><img src="assets/img/09-cloud-flow-booking.png" alt="클라우드 흐름 창"><figcaption>클라우드 흐름 창: DynamoDB 1 성공 · 9 거절 → SQS → λ booking_worker → SNS → λ notify_worker</figcaption></figure>
     <div class="stack">
-      <figure class="aws"><img src="assets/aws/live-tail.png" alt="CloudWatch Live Tail" data-ph="실제 AWS 캡처: CloudWatch Live Tail (outcome: ok)"><figcaption>증거 ① Lambda 실제 로그</figcaption></figure>
-      <figure class="aws"><img src="assets/aws/eb-health.png" alt="Elastic Beanstalk 상태" data-ph="실제 AWS 캡처: Elastic Beanstalk 인스턴스 2대"><figcaption>증거 ② 두 AZ의 서버가 나눠 받음</figcaption></figure>
+      <figure class="aws"><img src="assets/rec/rec-booking-flow.png" alt="실제 AWS 처리 기록"><figcaption>증거 ① 실제 AWS: RDS → Redis → DynamoDB → SNS → λ notify_worker (3.2초)</figcaption></figure>
+      <figure class="aws"><img src="assets/rec/rec-asg-alb.png" alt="ALB 요청 분산"><figcaption>증거 ② ALB가 두 AZ(1a·1b) 서버에 나눠 보냄</figcaption></figure>
     </div>
   </div>
-  <aside class="notes">API는 큐에 넣고 202로 바로 응답, 그다음은 Lambda가 처리. 오른쪽이 실제 AWS 콘솔 화면입니다.</aside>
+  <aside class="notes">API는 큐에 넣고 202로 바로 응답, 그다음은 Lambda가 처리. 오른쪽은 실제 AWS에서 돌린 화면입니다.</aside>
 </section>
 
 <!-- 7 실패 격리 · 이벤트 -->
@@ -162,8 +162,8 @@
   <div class="cols c-1-1">
     <figure class="tall"><img src="assets/img/10-cloud-flow-dlq-batch.png" alt="DLQ와 배치"><figcaption>3번 실패 → DLQ로 격리(빨강), EventBridge → λ batch_worker</figcaption></figure>
     <div class="stack">
-      <figure class="aws"><img src="assets/aws/s3-object.png" alt="S3 객체" data-ph="실제 AWS 캡처: S3 scorecards/ 새 객체"><figcaption>스코어카드가 S3에 직접 올라감</figcaption></figure>
-      <figure class="aws"><img src="assets/aws/asg-activity.png" alt="Auto Scaling 활동" data-ph="실제 AWS 캡처: Auto Scaling 활동 (새 인스턴스 시작)"><figcaption>EC2 1대 종료 → 자동 교체</figcaption></figure>
+      <figure class="aws"><img src="assets/rec/rec-ocr-result.png" alt="S3 업로드와 OCR"><figcaption>S3 직접 업로드 → λ → Rekognition: 81타 인식 (6.9초)</figcaption></figure>
+      <figure class="aws"><img src="assets/rec/rec-failover-alb.png" alt="서버 1대 종료"><figcaption>서버 1대 종료 → ALB가 남은 서버로만 보냄</figcaption></figure>
     </div>
   </div>
   <aside class="notes">Lambda가 실패해도 메시지는 유실되지 않음. 티는 5분 뒤 배치가 반환. 서버 1대를 꺼도 ALB가 빼고 Auto Scaling이 새로 띄움.</aside>
@@ -293,12 +293,12 @@
 
 <!-- 부록 C AWS 콘솔 -->
 <section class="slide appendix" data-title="부록: AWS 콘솔">
-  <h2>부록 · 실제 AWS 콘솔 증거</h2>
+  <h2>부록 · 실제 AWS에서 돌린 결과</h2>
   <div class="grid4">
-    <figure class="aws"><img src="assets/aws/dynamodb-lock.png" alt="DynamoDB" data-ph="실제 AWS 캡처: DynamoDB 잠금 항목"><figcaption>DynamoDB 선점 잠금</figcaption></figure>
-    <figure class="aws"><img src="assets/aws/sqs-dlq.png" alt="SQS DLQ" data-ph="실제 AWS 캡처: SQS DLQ 메시지 1"><figcaption>SQS DLQ</figcaption></figure>
-    <figure class="aws"><img src="assets/aws/cloudwatch-dashboard.png" alt="CloudWatch" data-ph="실제 AWS 캡처: CloudWatch 대시보드"><figcaption>CloudWatch 대시보드</figcaption></figure>
-    <figure class="aws"><img src="assets/aws/cloudwatch-alarm.png" alt="경보" data-ph="실제 AWS 캡처: CloudWatch 경보 ALARM"><figcaption>CloudWatch 경보 → SNS</figcaption></figure>
+    <figure class="aws"><img src="assets/rec/rec-booking-table.png" alt="동시 예약 결과" style="object-fit:contain"><figcaption>DynamoDB 선점: 10명 중 1명 성공, 9명 거절</figcaption></figure>
+    <figure class="aws"><img src="assets/rec/rec-dlq.png" alt="DLQ 격리" style="object-fit:contain"><figcaption>λ 3번 실패 → SQS DLQ로 격리</figcaption></figure>
+    <figure class="aws"><img src="assets/rec/rec-batch-result.png" alt="배치 실행" style="object-fit:contain"><figcaption>EventBridge가 부르는 배치 4종 (378ms)</figcaption></figure>
+    <figure class="aws"><img src="assets/rec/rec-alarm.png" alt="경보" style="object-fit:contain"><figcaption>CloudWatch 경보 ALARM → SNS → 운영 알림</figcaption></figure>
   </div>
 </section>
 

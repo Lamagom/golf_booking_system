@@ -2,7 +2,7 @@
 
 - 웹 슬라이드: `index.html` (GitHub Pages로 공개)
 - 발표용: `slides.pptx` (PowerPoint, 발표자 노트에 대본, 실제 AWS 녹화 화면 · 백업 영상 포함)
-- 코드 흐름형(작년 대표 발표 스타일): `slides_codeflow.pptx` 15장, 실제 코드 조각 + 화살표 + 실제 AWS 녹화 화면. 다시 만들기 `python tools/build_codeflow.py`, 콘솔 캡처는 `assets/aws/`(dynamodb-lock, sqs-dlq, sns-subscriptions, cloudwatch-alarm .png)에 넣으면 14번째 장 자리가 채워짐
+- 코드 흐름형(작년 대표 발표 스타일): `slides_codeflow.pptx` 14장, 실제 코드 조각 + 화살표 + 실제 AWS 녹화 화면. 다시 만들기 `python tools/build_codeflow.py`, 콘솔 캡처는 `assets/aws/`(dynamodb-lock, sqs-dlq, sns-subscriptions, cloudwatch-alarm .png)에 넣으면 "AWS 콘솔에서 확인" 장이 자동으로 추가됨(없으면 그 장은 안 만들어짐)
 - 발표 진행표: [`PRESENTER_GUIDE.md`](PRESENTER_GUIDE.md)
 
 ## 조작
@@ -15,20 +15,11 @@
 | O | 슬라이드 목록 |
 | 1~9 | 해당 번호로 이동 |
 
-## 이미지·영상 교체 (파일만 넣으면 자동 반영)
-아래 이름으로 넣으면 점선 자리 표시가 실제 이미지로 바뀝니다.
-
+## 이미지·영상
 | 파일 | 슬라이드 |
 |---|---|
-| `assets/video/demo.mp4` (+ 선택 `poster.png`) | 5 시연 영상 (약 1분) |
-| `assets/aws/live-tail.png` | 6 CloudWatch Live Tail |
-| `assets/aws/eb-health.png` | 6 Elastic Beanstalk 인스턴스 2대 |
-| `assets/aws/s3-object.png` | 7 S3 scorecards/ 새 객체 |
-| `assets/aws/asg-activity.png` | 7 Auto Scaling 활동 |
-| `assets/aws/dynamodb-lock.png` | 부록 C |
-| `assets/aws/sqs-dlq.png` | 부록 C |
-| `assets/aws/cloudwatch-dashboard.png` | 부록 C |
-| `assets/aws/cloudwatch-alarm.png` | 부록 C |
+| `assets/video/demo.mp4` | 5 시연 영상 |
+| `assets/rec/*.png` | 6·7·부록 C: 실제 AWS 시연 영상에서 뽑은 장면 (빈칸 없음) |
 
 pptx의 실제 AWS 화면은 `assets/rec/`(시연 영상에서 뽑은 장면)를 씁니다. `assets/aws/`에 콘솔 캡처를 넣으면 pptx에 "부록 D"가 추가됩니다.
 

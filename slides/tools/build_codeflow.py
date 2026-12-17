@@ -533,17 +533,19 @@ CONSOLE = [('dynamodb-lock.png', 'DynamoDB 잠금 항목', ['DynamoDB → 테이
            ('sqs-dlq.png', 'SQS 대기열 + DLQ', ['SQS → 대기열 목록', '(golf-booking-queue · golf-booking-dlq, DLQ 메시지 1)']),
            ('sns-subscriptions.png', 'SNS 구독 → Lambda', ['SNS → 주제 → golf-notifications', '→ 구독 탭 (프로토콜 lambda, 확인됨)']),
            ('cloudwatch-alarm.png', 'CloudWatch 경보', ['CloudWatch → 경보 → golf-dlq-not-empty', '(상태 경보 중, 작업 SNS golf-alerts)'])]
-s = new('AWS 콘솔에서 확인', '''[8:35 · 25초]
-지금까지 본 리소스가 실제 AWS 콘솔에 있는 모습입니다. DynamoDB 잠금 항목, SQS 대기열과 DLQ, SNS 구독, CloudWatch 경보.
-(콘솔 캡처가 아직 없으면 이 장은 숨기거나 삭제하세요. 캡처 방법: Learner Lab 켜고 AWS 콘솔 → 아래 위치 → Win+Shift+S로 캡처 → assets/aws/에 같은 이름으로 저장 → python tools/build_codeflow.py 다시 실행. 계정 ID 12자리와 ARN은 가리기.)''')
-for i, (fn, label, steps) in enumerate(CONSOLE):
-    x, y = 70 + (i % 2) * 740, 130 + (i // 2) * 350
-    path = A('aws', fn)
-    if os.path.exists(path):
-        pic(s, path, x, y, 720, 290)
-        cap(s, x, y + 300, 720, label, size=18, color=MUTED)
-    else:
-        placeholder(s, x, y, 720, 320, fn, [label] + steps)
+# 콘솔 캡처가 하나도 없으면 이 장은 만들지 않음 (빈칸 방지)
+if any(os.path.exists(A('aws', c[0])) for c in CONSOLE):
+    s = new('AWS 콘솔에서 확인', '''[8:35 · 25초]
+    지금까지 본 리소스가 실제 AWS 콘솔에 있는 모습입니다. DynamoDB 잠금 항목, SQS 대기열과 DLQ, SNS 구독, CloudWatch 경보.
+    (콘솔 캡처가 아직 없으면 이 장은 숨기거나 삭제하세요. 캡처 방법: Learner Lab 켜고 AWS 콘솔 → 아래 위치 → Win+Shift+S로 캡처 → assets/aws/에 같은 이름으로 저장 → python tools/build_codeflow.py 다시 실행. 계정 ID 12자리와 ARN은 가리기.)''')
+    for i, (fn, label, steps) in enumerate(CONSOLE):
+        x, y = 70 + (i % 2) * 740, 130 + (i // 2) * 350
+        path = A('aws', fn)
+        if os.path.exists(path):
+            pic(s, path, x, y, 720, 290)
+            cap(s, x, y + 300, 720, label, size=18, color=MUTED)
+        else:
+            placeholder(s, x, y, 720, 320, fn, [label] + steps)
 
 # ================================================================= 15 summary
 s = new('정리', '''[9:00 · 40초]
