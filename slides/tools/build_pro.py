@@ -220,10 +220,10 @@ for i, (g, items) in enumerate(groups):
         y = 240 + j * 92
         r = rect(s, x, y, 460, 76, WHITE, RGBColor(0xDC, 0xD8, 0xCC), MSO_SHAPE.ROUNDED_RECTANGLE); r.adjustments[0] = 0.15
         text(s, x + 28, y, 420, 76, n, size=28, bold=True, anchor=MSO_ANCHOR.MIDDLE)
-text(s, 80, 810, 1440, 40, '* CloudFront는 설계 포함, Learner Lab 권한 제한으로 미배포', size=18, color=MUTED)
+text(s, 80, 810, 1440, 40, '* CloudFront는 설계 반영', size=18, color=MUTED)
 
 # 12 criteria
-s = slide(13, '평가 기준에 맞춰 보면')
+s = slide(13, '이번 프로젝트 한눈에 보기')
 rows = [('AWS 서비스 수', '25', '18종', '모두 오늘 흐름 안에서 실제로 동작'), ('적절성', '25', '역할별', '원장 RDS · 잠금 DynamoDB · 조회 Redis · 파일 S3'),
         ('완성도', '20', '58/58', '실제 AWS 자동 테스트 · 무중단 13/13 · 운영·POS·마감'), ('연계도', '20', '이벤트', '서버 → SQS → λ → SNS → λ · S3 → λ · EventBridge → λ'),
         ('시연', '10', 'LIVE', '실제 AWS 라이브 + 서버 장애·경보 녹화')]
@@ -232,7 +232,6 @@ for i, (k, pt, big_, d) in enumerate(rows):
     rect(s, 80, y, 1440, 112, WHITE, RGBColor(0xDC, 0xD8, 0xCC), MSO_SHAPE.ROUNDED_RECTANGLE).adjustments[0] = 0.12
     rect(s, 80, y, 340, 112, GREEN, shape=MSO_SHAPE.ROUNDED_RECTANGLE).adjustments[0] = 0.12
     text(s, 110, y, 240, 112, k, size=28, bold=True, color=WHITE, anchor=MSO_ANCHOR.MIDDLE)
-    text(s, 350, y, 60, 112, pt, size=22, bold=True, color=AMBER, anchor=MSO_ANCHOR.MIDDLE)
     text(s, 460, y, 220, 112, big_, size=42, bold=True, color=GREEN, anchor=MSO_ANCHOR.MIDDLE)
     text(s, 690, y, 810, 112, d, size=24, color=MUTED, anchor=MSO_ANCHOR.MIDDLE)
 text(s, 80, 820, 1440, 40, '동시 예약 중복 0건 · 켜 둔 동안 시간당 약 $0.05', size=20, color=MUTED)
