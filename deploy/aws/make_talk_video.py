@@ -30,7 +30,7 @@ REPO = "Lamagom/golf_booking_system"
 VOICE = "ko-KR-SunHiNeural"
 RATE = "+5%"
 W, H, FPS = 1600, 900, 25
-LEAD, TAIL = 0.4, 0.7
+LEAD, TAIL = 0.4, 0.6
 VENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-r", str(FPS), "-video_track_timescale", "12800"]
 AENC = ["-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
